@@ -22,7 +22,7 @@ cd ..
 ~\.platformio\penv\Scripts\pio.exe run -e esp32dev
 ```
 
-Kết quả mong đợi: **301 passed**, **80 test C++ đạt**, build firmware `SUCCESS`. (Lệnh `pio test` cần g++; nếu thiếu thì cài MinGW/MSYS2.)
+Kết quả mong đợi: **302 passed**, **80 test C++ đạt**, build firmware `SUCCESS`. (Lệnh `pio test` cần g++; nếu thiếu thì cài MinGW/MSYS2.)
 
 Chạy riêng từng nhóm để vừa chạy vừa giải thích cho thầy (`-v` hiện tên từng test):
 
@@ -228,6 +228,8 @@ Kiểm tra nhanh backend + broker trước khi mở Wokwi: `.venv\Scripts\python
 3. Đẩy công tắc ngăn N sang **phải** (mở) rồi sang **trái** (đóng). Dashboard: đơn thành `DEPOSITED`, ngăn `OCCUPIED`.
 4. Ô **Tin nhắn OTP** hiện mã 6 số. Bấm `B`, nhập số ngăn, `#`, OTP, `#`. LED sáng, mở rồi đóng công tắc: đơn `PICKED`, ngăn trống.
 5. DBeaver: `SELECT type, comp_no, ts FROM ...` xem mục "Truy vấn DBeaver" bên dưới.
+
+> **Trang shipper và người nhận tự cập nhật** mỗi 6 giây (và ngay khi bạn quay lại tab), kèm thông báo "Đơn …: Đã lấy" khi trạng thái đổi; không cần bấm **Tải lại**. Trạng thái chỉ đổi khi tủ báo cửa **mở rồi đóng** sau lệnh mở (mục 3.2), nên nếu đơn vẫn "Đang chờ lấy" thì hãy kiểm tra thao tác công tắc cửa trên Wokwi.
 
 ### 3.3 Chống lạm dụng và cảnh báo
 

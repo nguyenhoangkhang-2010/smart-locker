@@ -575,7 +575,7 @@ async function api(path, opts = {}, retry = true) {
   if (!res.ok) { const e = new Error(path + " " + res.status); e.status = res.status; e.body = await res.json().catch(() => ({})); throw e; }
   return res.json();
 }
-function showLogin() { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); resetSessionUi(); showAuthForm("#login-form"); stopCam(); stopLive(); $("#app").hidden = true; $("#my").hidden = true; $("#login").hidden = false; state.access = state.refresh = null; state.view = null; try { $("#phone").focus(); } catch (e) { /* chưa hiển thị */ } }
+function showLogin() { stopMyPoll(); document.querySelectorAll("dialog[open]").forEach((d) => d.close()); resetSessionUi(); showAuthForm("#login-form"); stopCam(); stopLive(); $("#app").hidden = true; $("#my").hidden = true; $("#login").hidden = false; state.access = state.refresh = null; state.view = null; try { $("#phone").focus(); } catch (e) { /* chưa hiển thị */ } }
 /* Xóa mọi dấu vết của phiên trước (thông báo, ô nhập, trạng thái nút) để người đăng nhập sau không thấy kết quả của người trước. */
 function resetSessionUi() {
   document.querySelectorAll(".faceout").forEach((o) => { o.textContent = ""; o.className = "faceout"; });
@@ -1310,17 +1310,26 @@ function startOps() {
 }
 
 /* ---------- giao diện shipper / người nhận ---------- */
-async function loadMine() {
+const myState = { timer: null, seen: null };                     // seen: trạng thái từng đơn ở lần tải trước (để báo khi đổi)
+async function loadMine(quiet = false) {
   try {
     const list = await api("/my/parcels");
+    const keep = $("#mp-parcel").value;                           // vòng thăm dò không được làm mất đơn người dùng đang chọn
+    if (myState.seen) for (const p of list) { const was = myState.seen.get(p.parcel_id); if (was && was !== p.status) toast(`Đơn ${p.parcel_id}: ${PARCEL_VN[p.status] || p.status}`); }
+    myState.seen = new Map(list.map((p) => [p.parcel_id, p.status]));
     $("#my-sub").textContent = can("parcel:pickup") ? "Đơn gửi tới số điện thoại của bạn" : "Đơn do bạn tạo";
     $("#my-list").replaceChildren(list.length ? tableOf(["Mã đơn", "Trạng thái", "Tủ", "Ngăn", "Tạo lúc", "Gửi vào tủ", "Đã lấy", "OTP hết hạn"],
       list.map((p) => [p.parcel_id + (p.require_face ? " · cần khuôn mặt" : ""), pill(PARCEL_VN[p.status] || p.status, PARCEL_COLOR[p.status]), p.locker_name ? `${p.locker_name}${p.address ? " · " + p.address : ""}` : "chưa gán", p.comp_no || "", dt(p.created_at), p.deposited_at ? dt(p.deposited_at) : "", p.picked_at ? dt(p.picked_at) : "", p.status === "DEPOSITED" && p.otp_expires_at ? dt(p.otp_expires_at) : ""]))
       : h("div", { class: "empty" }, "Chưa có đơn nào"));
     const waiting = list.filter((p) => p.status === "DEPOSITED");
     $("#mp-parcel").replaceChildren(...(waiting.length ? waiting.map((p) => h("option", { value: JSON.stringify([p.locker_id, p.comp_no]) }, `Đơn ${p.parcel_id} · ${p.locker_name || p.locker_id} · ngăn ${p.comp_no}${p.require_face ? " · cần khuôn mặt" : ""}`)) : [h("option", { value: "" }, "Chưa có đơn nào đang chờ lấy")]));
-  } catch (e) { if (e.message !== "401") toast("Không tải được danh sách đơn"); }
+    if ([...$("#mp-parcel").options].some((o) => o.value === keep)) $("#mp-parcel").value = keep;
+  } catch (e) { if (!quiet && e.message !== "401") toast("Không tải được danh sách đơn"); }
 }
+/* Trang shipper/người nhận không có WebSocket: tự tải lại mỗi 6 giây khi đang xem (tab ẩn thì nghỉ, quay lại thì tải ngay) */
+function stopMyPoll() { clearInterval(myState.timer); myState.timer = null; myState.seen = null; }
+function startMyPoll() { stopMyPoll(); myState.timer = setInterval(() => { if (!document.hidden && state.view === "my" && state.access) loadMine(true); }, 6000); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state.view === "my" && state.access) loadMine(true); });
 function startMy() {
   state.view = "my";
   $("#login").hidden = true; $("#app").hidden = true; $("#my").hidden = false;
@@ -1328,19 +1337,19 @@ function startMy() {
   $("#my-new").hidden = !can("parcel:deposit"); $("#my-pick").hidden = !can("parcel:pickup"); $("#my-face").hidden = !can("parcel:pickup");
   if (can("parcel:pickup")) refreshFaceStatus();
   if (can("parcel:deposit")) api("/lockers/available").then((ls) => $("#mn-locker").replaceChildren(h("option", { value: "" }, "Tủ nào cũng được"), ...ls.map((l) => h("option", { value: l.locker_id }, `${l.name}${l.address ? " · " + l.address : ""}`)))).catch(() => {});
-  loadMine();
+  loadMine(); startMyPoll();
 }
-$("#my-reload").addEventListener("click", loadMine);
+$("#my-reload").addEventListener("click", () => loadMine());
 $("#my-new-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  try { await api("/parcels", { method: "POST", body: JSON.stringify({ parcel_id: $("#mn-id").value, recipient_phone: $("#mn-phone").value, size_code: $("#mn-size").value, locker_id: $("#mn-locker").value || null, require_face: $("#mn-face").checked }) }); toast(`Đã tạo đơn ${$("#mn-id").value}`); $("#mn-id").value = ""; loadMine(); }
+  try { await api("/parcels", { method: "POST", body: JSON.stringify({ parcel_id: $("#mn-id").value, recipient_phone: $("#mn-phone").value, size_code: $("#mn-size").value, locker_id: $("#mn-locker").value || null, require_face: $("#mn-face").checked }) }); toast(`Đã tạo đơn ${$("#mn-id").value}`); $("#mn-id").value = ""; loadMine(true); }
   catch (err) { toast(parcelCreateError(err)); }
 });
 $("#my-pick-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const sel = $("#mp-parcel").value; if (!sel) { toast("Chưa có đơn nào đang chờ lấy"); return; }
   const [locker, comp] = JSON.parse(sel);
-  try { await api(`/lockers/${encodeURIComponent(locker)}/compartments/${comp}/pickup`, { method: "POST", body: JSON.stringify({ otp: $("#mp-otp").value }) }); toast(`Đã mở ngăn ${comp}. Hãy lấy hàng rồi đóng cửa`); $("#mp-otp").value = ""; setTimeout(loadMine, 5000); }
+  try { await api(`/lockers/${encodeURIComponent(locker)}/compartments/${comp}/pickup`, { method: "POST", body: JSON.stringify({ otp: $("#mp-otp").value }) }); toast(`Đã mở ngăn ${comp}. Hãy lấy hàng rồi đóng cửa`); $("#mp-otp").value = ""; setTimeout(() => loadMine(true), 3000); }
   catch (err) {
     const d = (err.body && err.body.detail) || {};
     toast(err.status === 423 ? "Ngăn đang bị khóa 15 phút vì nhập sai nhiều lần" : d.error === "WRONG_OTP" ? `Sai mã OTP, còn ${d.left} lần thử` : d.error === "EXPIRED" ? "Mã OTP đã hết hạn" : d.error === "FACE_REQUIRED" ? "Đơn này cần xác minh khuôn mặt: bật camera và bấm Xác minh tôi trước, rồi nhập OTP" : err.status === 403 ? "Đơn này không phải của bạn" : "Không mở được ngăn");
