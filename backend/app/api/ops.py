@@ -195,8 +195,22 @@ class NewParcel(BaseModel):
     require_face: bool = False        # hàng giá trị cao: người nhận phải xác minh khuôn mặt (mở rộng)
 
 
+PHONE_SEPARATORS = re.compile(r"[ .\-]")
+PHONE_OK = re.compile(r"0[0-9]{9}")                      # 10 chữ số ASCII bắt đầu bằng 0 (không dùng \d: nó nhận cả chữ số Unicode)
+
+
+def clean_phone(raw: str) -> str:
+    """Chuẩn hóa số điện thoại người nhận (bỏ dấu cách, chấm, gạch nối) rồi kiểm định dạng. OTP gửi theo số này: gõ nhầm thì OTP tới người lạ,
+    và đơn không khớp với tài khoản của người nhận (tài khoản nối với đơn bằng đúng chuỗi số)."""
+    phone = PHONE_SEPARATORS.sub("", (raw or "").strip())
+    if not PHONE_OK.fullmatch(phone):
+        raise HTTPException(422, {"error": "BAD_PHONE", "message": "số điện thoại người nhận phải gồm 10 chữ số, bắt đầu bằng 0"})
+    return phone
+
+
 @router.post("/parcels", status_code=201)
 def create_parcel(body: NewParcel, user=Depends(security.require("parcel:deposit"))):
+    body.recipient_phone = clean_phone(body.recipient_phone)
     if body.require_face:
         # Không thể bắt xác minh một người chưa từng đăng ký: báo ngay để shipper chọn lại (bỏ yêu cầu hoặc đợi người nhận đăng ký)
         from ..services import face as face_svc

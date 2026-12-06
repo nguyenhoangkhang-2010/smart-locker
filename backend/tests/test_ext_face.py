@@ -46,6 +46,7 @@ def b64(text: str) -> str:
 @pytest.fixture
 def faces(api, monkeypatch):
     monkeypatch.setattr(settings, "face_enabled", True)
+    monkeypatch.setattr(settings, "face_debug", True)           # các test cũ kiểm số đo; test_face_privacy.py kiểm chế độ tắt
     face.set_engine(FakeEngine())
     yield api
     face.set_engine(None)
@@ -157,10 +158,11 @@ def test_remote_open_can_require_a_recent_face_check(faces, users, monkeypatch, 
 def test_a_person_can_have_their_template_erased(faces, users):
     admin, operator = users
     enroll(faces, admin)
-    assert faces.delete("/biometric/face/0900000002", headers=operator).status_code == 403
-    assert faces.delete("/biometric/face/0900000002", headers=admin).status_code == 200
+    erase = lambda who: faces.request("DELETE", "/biometric/face/0900000002", json={"password": PASSWORD}, headers=who)
+    assert erase(operator).status_code == 403
+    assert erase(admin).status_code == 200
     assert query("SELECT count(*) AS n FROM face_templates")[0]["n"] == 0
-    assert faces.delete("/biometric/face/0900000002", headers=admin).status_code == 404
+    assert erase(admin).status_code == 404
 
 
 # ===================================================================== mô hình thật

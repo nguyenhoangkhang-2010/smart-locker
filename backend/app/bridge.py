@@ -135,6 +135,10 @@ class Bridge:
             body = json.loads(payload)
         except ValueError:
             return
+        if command and command.method == "open" and isinstance(body, dict):
+            # Dashboard biết tủ đã nhận lệnh mở (hoặc từ chối) mà không phải nhìn Serial; chỉ báo mã tủ + ngăn, không có bí mật
+            state.notify({"type": "rpc_result", "locker_id": device_id, "method": "open", "comp": command.params.get("comp"),
+                          "reason": command.params.get("reason"), "ok": body.get("ok") is not False, "error": body.get("error")})
         if command and isinstance(body, dict) and body.get("ok") is False:
             comp = command.params.get("comp")
             alerts.raise_alert(

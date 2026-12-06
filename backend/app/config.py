@@ -103,6 +103,13 @@ class Settings:
     face_liveness_min_delta = float(os.getenv("FACE_LIVENESS_MIN_DELTA", "0.20"))   # độ lệch tư thế đầu tối thiểu giữa hai ảnh
     face_turn_threshold = float(os.getenv("FACE_TURN_THRESHOLD", "0.30"))           # ảnh quay mặt vẫn phải là CÙNG một người
     face_challenge_ttl = 60
+    # FACE_DEBUG=true: phản hồi gửi cho trình duyệt kèm số đo (độ giống, độ lệch quay mặt, ngưỡng). Mặc định TẮT: số đo cho kẻ tấn công biết mình
+    # đang gần ngưỡng đến đâu (mò theo điểm số). Điểm số luôn được ghi ở phía máy chủ (audit_log) dù công tắc này bật hay tắt.
+    face_debug = _bool("FACE_DEBUG", False)
+    # FACE_EXPLAIN (mặc định BẬT): khi xác minh thất bại, trả thêm một mã thô "face" (không khớp khuôn mặt đã đăng ký) hoặc "turn" (khuôn mặt
+    # khớp nhưng chưa qua bước quay mặt), KHÔNG kèm số nào, để người dùng biết phải sửa gì. Đánh đổi: "turn" cho kẻ tấn công biết khuôn mặt
+    # đã đúng. Nơi cần nghiêm ngặt hơn thì đặt FACE_EXPLAIN=false: mọi kiểu thất bại chỉ còn {"match": false}.
+    face_explain = _bool("FACE_EXPLAIN", True)
 
     # API
     rate_limit_per_min = int(os.getenv("RATE_LIMIT_PER_MIN", "300"))   # mỗi IP

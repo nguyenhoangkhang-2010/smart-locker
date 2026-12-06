@@ -22,7 +22,7 @@ cd ..
 ~\.platformio\penv\Scripts\pio.exe run -e esp32dev
 ```
 
-Kết quả mong đợi: **302 passed**, **80 test C++ đạt**, build firmware `SUCCESS`. (Lệnh `pio test` cần g++; nếu thiếu thì cài MinGW/MSYS2.)
+Kết quả mong đợi: **499 passed**, **80 test C++ đạt**, build firmware `SUCCESS`. (Lệnh `pio test` cần g++; nếu thiếu thì cài MinGW/MSYS2.)
 
 Chạy riêng từng nhóm để vừa chạy vừa giải thích cho thầy (`-v` hiện tên từng test):
 
@@ -49,6 +49,8 @@ Test C++ lõi firmware (Ring Buffer, SyncManager, OTP offline, ngủ sâu, lọc
 ---
 
 ## Mức 2. Dashboard với dữ liệu mẫu (không cần Wokwi)
+
+**Bố cục giao diện (bản thiết kế lại):** thanh trên cùng có các tab **Tủ**, **Biểu đồ**, **Nhật ký**, **Khuôn mặt** và (chỉ ADMIN) **Quản trị**. Tab **Quản trị** có ba nhóm ngắn: **Đơn hàng và OTP**, **Tài khoản**, **Khuôn mặt đã đăng ký** (nhóm này chỉ hiện khi bật `FACE_ENABLED`). Kiểu thiết kế phẳng: góc bo nhỏ, hàng kẻ ngang thay cho thẻ, hàng tủ đang chọn đảo sang nền đen, số cảnh báo là ô đỏ nhỏ. Cột bên trái luôn hiện danh sách tủ và bản đồ; dải bốn chỉ số nằm ngay trên nội dung. Sau khi sửa giao diện cần nhấn **Ctrl+F5** một lần (trang tĩnh, không cần khởi động lại backend). Trên điện thoại, danh sách tủ thành dải cuộn ngang và bảng đơn hàng thành từng thẻ có nhãn.
 
 ### 2.0 Chuẩn bị
 
@@ -94,13 +96,15 @@ Không cần dòng lệnh để có tài khoản nữa:
 2. Màn hình xác thực hiện mã 6 số ở dòng "Chế độ thử… mã xác thực của bạn là …" (vì chưa có cổng SMS thật, mã được trả thẳng ở chế độ thử; mã cũng nằm trong bảng `sms_outbox`). Nhập sai thì báo còn mấy lần thử; sai 5 lần phải đăng ký lại; mã hết hạn sau 10 phút.
 3. **Người nhận:** xác thực xong tự đăng nhập và dùng được ngay.
 4. **Shipper:** xác thực xong tài khoản ở trạng thái **chờ duyệt**: đăng nhập sẽ thấy thông báo "đang chờ quản trị viên duyệt", chưa tạo được đơn.
-5. ADMIN đăng nhập, kéo xuống thẻ **Shipper chờ duyệt**: bấm **Duyệt** (hoặc **Từ chối**). Shipper đăng nhập lại là thấy ô **Tạo đơn gửi hàng**. Từ chối thì họ không đăng nhập được nữa.
-6. ADMIN cũng có thẻ **Tạo tài khoản** để tạo thẳng OPERATOR, SHIPPER, CUSTOMER, ADMIN (có hiệu lực ngay, không cần duyệt).
+5. ADMIN đăng nhập, mở tab **Quản trị** → nhóm **Tài khoản** → mục **Shipper chờ duyệt**: bấm **Duyệt** (hoặc **Từ chối**). Shipper đăng nhập lại là thấy ô **Tạo đơn gửi hàng**. Từ chối thì họ không đăng nhập được nữa.
+6. ADMIN cũng có mục **Tạo tài khoản** (tab **Quản trị**, nhóm **Tài khoản**) để tạo thẳng OPERATOR, SHIPPER, CUSTOMER, ADMIN (có hiệu lực ngay, không cần duyệt).
 
 Người đăng ký **không chọn được vai trò** ngoài hai loại trên; OPERATOR và ADMIN chỉ do ADMIN tạo. Mọi thao tác duyệt và tự đăng ký được ghi vào `audit_log` (`self_register`, `approve_shipper`, `reject_shipper`, `create_user`).
 
 **ADMIN nhập lại mật khẩu cho thao tác nguy hiểm (mới):** khi tạo tài khoản, duyệt/từ chối shipper, đặt lại mật khẩu, OTA, thu hồi tủ, cấp mã khuôn mặt, dashboard hiện hộp
 **"Nhập mật khẩu của bạn để …"**. Nhập sai thì bị từ chối ("Mật khẩu không đúng"); nhập sai 5 lần bị khóa tạm 15 phút; bấm Hủy thì không làm gì.
+
+**Quên mật khẩu ADMIN (mới):** còn ADMIN khác thì họ đặt lại ở thẻ **Tạo tài khoản → Đặt lại mật khẩu**. Không còn ai thì chạy `python -m app.cli reset-password --phone <số>`: hỏi mật khẩu mới **hai lần** (không có tham số `--password` để mật khẩu không nằm trong lịch sử shell), áp yêu cầu mật khẩu như trên web, thu hồi mọi phiên cũ và xóa khóa đăng nhập sai.
 
 Muốn đăng ký khuôn mặt cho chính bạn (mục 2.6): nhờ ADMIN tạo (hoặc tự tạo bằng thẻ **Tạo tài khoản**) một tài khoản OPERATOR bằng SĐT của bạn, rồi nhập SĐT đó vào thẻ khuôn mặt.
 
@@ -116,6 +120,7 @@ Bấm nút **Tài khoản** ở thanh đầu trang (ai cũng có):
 
 ### 2.1d Củng cố (đợt sau cùng)
 
+- **Phản hồi khi mở khẩn cấp:** bấm **Mở khẩn cấp** → "Đã gửi lệnh…, đang chờ tủ trả lời…" → tủ nhận thì "Tủ đã nhận lệnh mở ngăn N: khóa đã nhả, hãy mở cửa ngay" (LED ngăn sáng; sau đó gạt công tắc cửa trong vài chục giây); tủ từ chối thì hiện lý do; quá 12 giây không trả lời thì "Chưa thấy tủ trả lời…" (kiểm tra đèn ngăn và kết nối).
 - **Mở khẩn cấp phải xác minh khuôn mặt (tự động):** nhân viên đã đăng ký khuôn mặt bấm **Mở khẩn cấp** mà chưa xác minh: bị từ chối ("Cần xác minh khuôn mặt trước"). Bấm **Xác minh tôi**
   (đúng mặt) rồi mở ngay thì được; mở ngăn thứ hai ngay sau đó lại phải xác minh lần nữa (mỗi lần xác minh dùng một lần). Nhân viên chưa đăng ký khuôn mặt vẫn mở được.
 - **Khóa đăng nhập theo (số, IP):** nhập sai mật khẩu 5 lần từ máy này thì bị khóa 15 phút; một máy khác (IP khác) vẫn đăng nhập được bằng mật khẩu đúng.
@@ -126,10 +131,10 @@ Bấm nút **Tài khoản** ở thanh đầu trang (ai cũng có):
 
 ### 2.2 Trung tâm vận hành (ADMIN)
 
-1. Bốn thẻ KPI: tủ online 1/2, lấp đầy ngăn, đơn chờ lấy, cảnh báo đang mở.
-2. Bản đồ + danh sách tủ: **bản đồ nền thật OpenStreetMap** (cần Internet; không có mạng thì tự hiện bản đồ phẳng kèm ghi chú). Chấm đỏ là tủ có cảnh báo, xám là offline; bấm chấm hoặc bấm một tủ trong danh sách để xem **lưới 8 ngăn** (trạng thái, mã đơn, thời gian đã nằm). Tủ chưa có tọa độ chỉ hiện trong danh sách. Đăng nhập **ADMIN** để quản lý tủ ngay trên trang: nút **+ Thêm tủ** (mã tủ, tên, địa chỉ, vĩ độ/kinh độ, cỡ các ngăn, nhập lại mật khẩu) và, sau khi chọn một tủ, nút **Sửa tên, địa chỉ, vị trí** ở thẻ "Chi tiết tủ" (để trống vĩ độ/kinh độ thì gỡ tủ khỏi bản đồ). Vẫn dùng được dòng lệnh: `python -m app.cli register-locker --id <mã tủ> --name <tên> --address "..." --lat 10.7769 --lon 106.7009` (chạy lại trên tủ đã có thì cập nhật), hoặc SQL: `UPDATE lockers SET geo = point(106.7009, 10.7769) WHERE name = 'Tu HCM 001';` (kinh độ trước, vĩ độ sau). Bấm phải lên bản đồ openstreetmap.org để lấy tọa độ.
-3. Cảnh báo "Cửa bị mở trái phép" (mức Cao) có sẵn: bấm **Đã xem**.
-4. Biểu đồ: đơn gửi/lấy theo giờ, điện áp pin, RSSI. Nút **Xem bảng** hiện số liệu thô.
+1. Dải bốn chỉ số ở đầu trang: tủ online 1/2, lấp đầy ngăn, đơn chờ lấy, cảnh báo đang mở.
+2. Cột bên trái (danh sách tủ và bản đồ): **bản đồ nền thật OpenStreetMap** (cần Internet; không có mạng thì tự hiện bản đồ phẳng kèm ghi chú). Chấm đỏ là tủ có cảnh báo, xám là offline; bấm chấm hoặc bấm một tủ trong danh sách để xem **lưới 8 ngăn** (trạng thái, mã đơn, thời gian đã nằm). Tủ chưa có tọa độ chỉ hiện trong danh sách. Đăng nhập **ADMIN** để quản lý tủ ngay trên trang: nút **+ Thêm tủ** (mã tủ, tên, địa chỉ, vĩ độ/kinh độ, cỡ các ngăn, nhập lại mật khẩu) và, sau khi chọn một tủ, nút **Sửa tên, địa chỉ, vị trí** ở thẻ "Chi tiết tủ" (để trống vĩ độ/kinh độ thì gỡ tủ khỏi bản đồ). Vẫn dùng được dòng lệnh: `python -m app.cli register-locker --id <mã tủ> --name <tên> --address "..." --lat 10.7769 --lon 106.7009` (chạy lại trên tủ đã có thì cập nhật), hoặc SQL: `UPDATE lockers SET geo = point(106.7009, 10.7769) WHERE name = 'Tu HCM 001';` (kinh độ trước, vĩ độ sau). Bấm phải lên bản đồ openstreetmap.org để lấy tọa độ.
+3. Cảnh báo "Cửa bị mở trái phép" (mức Cao) có sẵn, nằm dưới bức tường ngăn ở tab **Tủ**: bấm **Đã xem**.
+4. Tab **Biểu đồ**: đơn gửi/lấy theo giờ, điện áp pin, RSSI. Nút **Xem bảng** hiện số liệu thô.
 5. **Nhật ký sự kiện mới nhất** ở cuối trang.
 
 ### 2.3 Mở khẩn cấp và nhật ký kiểm toán
@@ -141,7 +146,7 @@ Bấm nút **Tài khoản** ở thanh đầu trang (ai cũng có):
 ### 2.4 Shipper tạo đơn, người nhận lấy hàng bằng OTP
 
 1. SHIPPER: ô **Tạo đơn gửi hàng**: mã đơn chỉ gồm chữ số (ví dụ `261100000099`), SĐT người nhận `0900000004`, chọn cỡ, chọn tủ `LOCKER-HCM-001`.
-2. ADMIN: ô **Tin nhắn OTP** (cạnh ô Tạo đơn) hiện mã 6 số của các đơn **đã nằm trong tủ** (dữ liệu mẫu có sẵn đơn chờ lấy cho `0900000004`).
+2. ADMIN: tab **Quản trị** → nhóm **Đơn hàng và OTP** → mục **Tin nhắn OTP** (cạnh mục Tạo đơn) hiện mã 6 số của các đơn **đã nằm trong tủ** (dữ liệu mẫu có sẵn đơn chờ lấy cho `0900000004`).
 3. CUSTOMER `…04`: **Lấy hàng bằng mã OTP**, chọn đơn, nhập OTP đúng: báo đã gửi lệnh mở.
 4. Nhập **sai OTP 5 lần** ở cùng một ngăn: báo khóa 15 phút (mã lỗi 423).
 5. Đăng nhập CUSTOMER khác và thử mở đơn không phải của mình: bị từ chối (403).
@@ -159,7 +164,7 @@ ADMIN → chọn `Tu HCM 001` → thẻ **Chi tiết tủ**:
 Mô hình đã nằm ở `backend\models\face\`, và `FACE_ENABLED=true` đã có trong `.env`.
 
 **Đăng ký, cách nhanh khi demo một mình (ADMIN đăng ký cho chính mình):**
-1. ADMIN → kéo xuống thẻ **Xác minh khuôn mặt (mở rộng)**. Thẻ chỉ có ba nút: **Bật camera**, **Xác minh tôi**, **Đăng ký khuôn mặt…**. Bấm **Đăng ký khuôn mặt…** để mở cửa sổ đăng ký (có các tab bên dưới).
+1. ADMIN → tab **Khuôn mặt** → thẻ **Xác minh khuôn mặt**. Thẻ chỉ có ba nút: **Bật camera**, **Xác minh tôi**, **Đăng ký khuôn mặt…**. Bấm **Đăng ký khuôn mặt…** để mở cửa sổ đăng ký (có các tab bên dưới).
 2. Trong cửa sổ đăng ký, tab **Của tôi**: bấm **Bật camera** trong cửa sổ (cho phép quyền camera, khung xem lật như gương), nhập **mật khẩu của bạn**, tick đồng ý, bấm **Đăng ký khuôn mặt của tôi**. Lần đầu của ADMIN **không cần mã**; đăng ký xong cửa sổ tự đóng.
 3. DBeaver: `SELECT user_id, length(embedding_enc) AS byte_ma_hoa, embedding IS NULL AS khong_con_ban_ro FROM face_templates;` ra một dòng: vector chỉ còn dạng **mã hóa** (hơn 500 byte), `embedding` đã NULL, và **không có ảnh**.
 4. Trong cùng thẻ bấm **Xác minh tôi** (xác minh chính tài khoản đang đăng nhập), không cần đăng xuất.
@@ -168,11 +173,13 @@ Mô hình đã nằm ở `backend\models\face\`, và `FACE_ENABLED=true` đã c�
 - *Nhân viên đang có mặt:* ADMIN mở cửa sổ đăng ký, tab **Cho nhân viên đang có mặt**: nhập SĐT nhân viên (ví dụ `0900000002`), **mật khẩu của ADMIN**, tick đồng ý, nhân viên ngồi trước camera, bấm **Đăng ký khuôn mặt từ camera**.
 - *Nhân viên không có mặt:* ADMIN xác nhận đúng người (gặp mặt, gọi điện) rồi mở tab **Cấp mã cho nhân viên**: nhập SĐT, bấm **Tạo mã đăng ký** để được mã 8 số (dùng một lần, 15 phút). Nhân viên đăng nhập, bấm **Đăng ký khuôn mặt…**, bật camera, ở tab **Của tôi** nhập **mã + mật khẩu của mình**, tick đồng ý, bấm đăng ký. Thử thêm: nhập sai mã, dùng lại mã, để quá 15 phút (đều bị từ chối).
 
+**Khung quét kiểu Face ID (mới):** bật camera thì hình hiện trong khung tròn, quanh có vòng **8 cung đèn** (như 8 đèn ngăn của tủ). Cung sáng dần khi bạn làm đúng từng bước: nhìn thẳng (4 cung đầu), quay mặt (mũi tên ‹ hoặc › nhấp nháy ở bên cần quay, 4 cung sau), rồi các cung sáng lần lượt trong lúc máy chủ kiểm tra. Kết quả: cả vòng **xanh kèm dấu tích** (đã xác nhận, đã đăng ký) hoặc **đỏ và rung một lần** (chưa xác minh được; không nói vì sao, để không lộ số đo). Khi hệ điều hành bật "giảm chuyển động" thì không rung và không chạy lần lượt. Khung dùng chung cho thẻ nhân viên, thẻ người nhận và hộp thoại đăng ký.
+
 **Xác minh:**
 1. Đăng xuất, đăng nhập OPERATOR → **Bật camera** → **Xác minh tôi**.
-2. Nếu bật `FACE_LIVENESS`: làm theo lời nhắc (nhìn thẳng, rồi quay mặt về bên TRÁI hoặc PHẢI của bạn). Kết quả hiện độ giống và độ lệch đo được.
+2. Nếu bật `FACE_LIVENESS`: làm theo lời nhắc (nhìn thẳng, rồi quay mặt về bên TRÁI hoặc PHẢI của bạn). Mặc định kết quả là **Khớp**, **Sai khuôn mặt** (không khớp mẫu đã đăng ký của tài khoản đang đăng nhập) hoặc **Khuôn mặt đúng nhưng chưa qua bước quay mặt**: giao diện không in số, để người lạ không mò theo điểm số. Muốn thấy độ giống và độ lệch quay mặt khi demo thì đặt `FACE_DEBUG=true` trong `backend/.env` rồi chạy lại backend. Số đo luôn được ghi ở phía máy chủ (`audit_log`).
 3. Thử các trường hợp sai: che camera (báo không thấy mặt), đưa người khác vào, cầm ảnh tĩnh trước camera (không qua bước quay mặt), quay sai hướng. Mỗi lần sai có cảnh báo `FACE_MISMATCH`; sai 5 lần thì khóa 15 phút.
-4. Nếu quay đúng mà vẫn báo "chưa đủ", giao diện in độ lệch đo được: hạ `FACE_LIVENESS_MIN_DELTA` (mặc định 0,20) rồi chạy lại backend. Đây chính là việc "đo ngưỡng trên người thật".
+4. Nếu quay đúng mà vẫn báo chưa qua bước quay mặt, bật `FACE_DEBUG=true` để giao diện in độ lệch đo được (hoặc đọc `SELECT ts, action, detail FROM audit_log WHERE action LIKE 'face_%' ORDER BY id DESC;`): hạ `FACE_LIVENESS_MIN_DELTA` (mặc định 0,20) rồi chạy lại backend. Đây chính là việc "đo ngưỡng trên người thật".
 
 **Chống ghi đè và trùng khuôn mặt (mới):**
 - *Người nhận thay khuôn mặt:* đăng nhập CUSTOMER đã đăng ký, bấm đăng ký lại ngay: bị từ chối ("hãy bấm Xác minh tôi trước"). Bấm **Xác minh tôi** (đúng mặt) rồi đăng ký lại thì được, và lần xác minh đó chỉ đủ một lần.
@@ -184,6 +191,8 @@ Mô hình đã nằm ở `backend\models\face\`, và `FACE_ENABLED=true` đã c�
 $env:FACE_REQUIRED_FOR_REMOTE_OPEN = "true"     # rồi chạy lại uvicorn
 ```
 OPERATOR bấm **Mở khẩn cấp** khi chưa xác minh: bị từ chối và dashboard nhắc xác minh; xác minh khuôn mặt xong (hiệu lực 2 phút) thì mở được.
+
+**Xem và xóa khuôn mặt đã đăng ký (ADMIN, mới):** tab **Quản trị** → nhóm **Khuôn mặt đã đăng ký** (chỉ hiện khi `FACE_ENABLED=true`): mỗi dòng là một người (SĐT, vai trò, ngày đồng ý), không bao giờ hiện vector. Bấm **Xóa** → xác nhận → nhập lại **mật khẩu ADMIN**; sai mật khẩu thì không xóa. Xóa xong người đó không còn bị đòi xác minh khuôn mặt khi mở khẩn cấp cho tới khi đăng ký lại (nên thao tác này luôn ghi `audit_log` `face_remove`). Dùng khi nhân viên nghỉ việc, đăng ký hỏng cần làm lại, hoặc có yêu cầu xóa dữ liệu.
 
 ### 2.7 Hàng giá trị cao (đúng người nhận)
 
@@ -223,10 +232,10 @@ Kiểm tra nhanh backend + broker trước khi mở Wokwi: `.venv\Scripts\python
 
 ### 3.2 Gửi hàng → OTP → lấy hàng (luồng chính)
 
-1. SHIPPER tạo đơn: mã `123456`, SĐT `0900000004`, cỡ Vừa, chọn tủ `LOCKER-DEMO-…`.
+1. SHIPPER tạo đơn: mã `123456`, SĐT `0900000004`, cỡ Vừa, chọn tủ `LOCKER-DEMO-…`. SĐT người nhận phải đủ **10 chữ số bắt đầu bằng 0** (dấu cách, chấm, gạch nối được bỏ tự động); gõ sai thì báo lỗi và không tạo đơn (tránh OTP đi tới người lạ).
 2. Trong Wokwi bấm `A`, nhập `123456`, `#`. TFT hiện "Bo hang, dong cua / Ngan N", LED ngăn N sáng 0,5 s (xung solenoid).
 3. Đẩy công tắc ngăn N sang **phải** (mở) rồi sang **trái** (đóng). Dashboard: đơn thành `DEPOSITED`, ngăn `OCCUPIED`.
-4. Ô **Tin nhắn OTP** hiện mã 6 số. Bấm `B`, nhập số ngăn, `#`, OTP, `#`. LED sáng, mở rồi đóng công tắc: đơn `PICKED`, ngăn trống.
+4. Mục **Tin nhắn OTP** (tab **Quản trị**, nhóm **Đơn hàng và OTP**) hiện mã 6 số. Bấm `B`, nhập số ngăn, `#`, OTP, `#`. LED sáng, mở rồi đóng công tắc: đơn `PICKED`, ngăn trống.
 5. DBeaver: `SELECT type, comp_no, ts FROM ...` xem mục "Truy vấn DBeaver" bên dưới.
 
 > **Trang shipper và người nhận tự cập nhật** mỗi 6 giây (và ngay khi bạn quay lại tab), kèm thông báo "Đơn …: Đã lấy" khi trạng thái đổi; không cần bấm **Tải lại**. Trạng thái chỉ đổi khi tủ báo cửa **mở rồi đóng** sau lệnh mở (mục 3.2), nên nếu đơn vẫn "Đang chờ lấy" thì hãy kiểm tra thao tác công tắc cửa trên Wokwi.

@@ -163,7 +163,7 @@ kể cả mã đúng) và tạo cảnh báo `DEPOSIT_LOCKOUT`; khi offline bộ 
   Giới hạn tốc độ theo IP (`RATE_LIMIT_PER_MIN`, mặc định 300) trả 429.
 - HTTPS + HSTS: `python -m app.serve` với `API_TLS_CERT`/`API_TLS_KEY` (xem `docs/DEPLOY.md`); phản hồi qua HTTPS mang
   `Strict-Transport-Security`.
-- WebSocket `/ws`: tin đầu tiên của client là `{"token":"<access>"}` (không để token trên URL), cần `dashboard:view`;
+- WebSocket `/ws`: tin đầu tiên của client là `{"token":"<access>"}` (không để token trên URL), cần `dashboard:view`; ngoài tin "có gì đó đổi" còn có `{"type":"rpc_result","locker_id","method":"open","comp","reason","ok","error"}` khi tủ trả lời lệnh mở (chỉ lệnh `open`, không có bí mật); `POST /parcels` trả `422 {"error":"BAD_PHONE"}` nếu SĐT người nhận không phải 10 chữ số bắt đầu bằng 0;
   server đẩy `{"type":"events|alert|locker",...}` mỗi khi có thay đổi, dashboard gọi lại REST để lấy dữ liệu đã kiểm quyền.
 
 ### 10b. Thu hồi chứng chỉ và OTA

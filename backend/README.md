@@ -13,6 +13,7 @@ copy .env.example .env
 .venv\Scripts\python.exe -m app.cli migrate
 .venv\Scripts\python.exe -m app.cli register-locker --id LOCKER-HCM-001 --name "Tu HCM 001"
 .venv\Scripts\python.exe -m app.cli create-user --phone 0900000001 --role ADMIN   # hỏi mật khẩu
+.venv\Scripts\python.exe -m app.cli reset-password --phone 0900000001           # đặt lại mật khẩu (hỏi hai lần), thu hồi mọi phiên cũ
 .venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
 

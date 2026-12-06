@@ -82,6 +82,15 @@ _require_password = security.require_password            # nhập lại mật kh
 STAFF_ROLES = ("ADMIN", "OPERATOR")
 
 
+def _measure_text(score: Optional[float], liveness: Optional[dict]) -> str:
+    """Số đo ghi vào nhật ký phía máy chủ để vận hành xem lại và hiệu chỉnh ngưỡng; KHÔNG gửi cho trình duyệt (trừ FACE_DEBUG)."""
+    parts = [] if score is None else [f"score={score:.3f}"]
+    if liveness:
+        parts.append(f"delta={liveness['delta']}")
+        parts.append(f"same_person={liveness['same_person']}")
+    return " ".join(parts) or None
+
+
 def _start_liveness(user_sub: str, nonce: Optional[str], turn_b64: Optional[list]) -> str:
     """Kiểm tra giao thức thử thách quay mặt và hủy thử thách (dùng một lần); trả về hướng cần quay."""
     if not nonce or not turn_b64:
@@ -177,7 +186,11 @@ def enroll_me(body: SelfEnroll, user=Depends(security.current_user)):
     if direction is not None:
         lv = _finish_liveness(direction, yaw0, embedding, body.turn_b64)
         if not lv["passed"]:
-            raise HTTPException(422, {"error": "LIVENESS_FAILED", "message": "không qua thử thách quay mặt", "liveness": lv})
+            detail = {"error": "LIVENESS_FAILED", "message": "không qua thử thách quay mặt"}
+            if settings.face_debug:
+                detail["liveness"] = lv
+            security.audit(user, "face_enroll_liveness_fail", None, None, _measure_text(None, lv))
+            raise HTTPException(422, detail)
     _check_duplicates(user["sub"], user["phone"], role, embedding)
     face.enroll(user["sub"], embedding)
     if needs_code:
@@ -258,19 +271,25 @@ def verify(body: Verify, user=Depends(security.current_user)):
     if ok:
         state.kv.delete(fail_key)
         state.kv.set(face.ok_key(user["sub"]), "1", VERIFY_WINDOW_SEC)
-        security.audit(user, "face_verify_ok")
-        out = {"match": True, "score": round(score, 3), "valid_for_seconds": VERIFY_WINDOW_SEC}
-        if liveness:
-            out["liveness"] = liveness
+        security.audit(user, "face_verify_ok", None, None, _measure_text(score, liveness))
+        out = {"match": True, "valid_for_seconds": VERIFY_WINDOW_SEC}
+        if settings.face_debug:
+            out["score"] = round(score, 3)
+            if liveness:
+                out["liveness"] = liveness
         return out
     state.kv.incr(fail_key, FAIL_LOCK_SEC)
-    security.audit(user, "face_verify_fail")
+    security.audit(user, "face_verify_fail", None, None, _measure_text(score, liveness))
     alerts.raise_alert(state.kv, None, None, "FACE_MISMATCH", "medium",
                        f"Xác minh khuôn mặt thất bại cho tài khoản {user['phone']}"
                        + (" (không qua thử thách quay mặt)." if liveness and not liveness["passed"] and face.is_match(score) else "."), dedup=True)
-    out = {"match": False, "score": round(score, 3)}
-    if liveness:
-        out["liveness"] = liveness
+    out = {"match": False}
+    if settings.face_explain:
+        out["reason"] = "face" if not face.is_match(score) else "turn"      # nhận diện sai người, hay đúng người mà chưa qua bước quay mặt
+    if settings.face_debug:
+        out["score"] = round(score, 3)
+        if liveness:
+            out["liveness"] = liveness
     return out
 
 
@@ -282,9 +301,11 @@ def enrolled(user=Depends(security.require("biometric:manage"))):
 
 
 @router.delete("/{phone}")
-def remove(phone: str, user=Depends(security.require("biometric:manage"))):
-    """Quyền được xóa dữ liệu sinh trắc của chính người đó."""
+def remove(phone: str, body: Password, user=Depends(security.require("biometric:manage"))):
+    """ADMIN xóa dữ liệu sinh trắc của một người (nghỉ việc, đăng ký hỏng cần làm lại, yêu cầu xóa). Phải nhập lại mật khẩu ADMIN:
+    xóa mặt của nhân viên làm họ yếu đi (chưa đăng ký thì mở khẩn cấp không bị đòi xác minh), nên không được làm bằng phiên bị mượn."""
     _enabled()
+    _require_password(user, body.password)
     target = query("SELECT user_id FROM users WHERE phone = %s", (phone,))
     if not target or not face.remove(str(target[0]["user_id"])):
         raise HTTPException(404, "no face template for this user")

@@ -52,7 +52,7 @@ class OpenCvEngine:
 
         det, rec = self.dir / "face_detection_yunet_2023mar.onnx", self.dir / "face_recognition_sface_2021dec.onnx"
         if not (det.exists() and rec.exists()):
-            raise FaceError("MODEL_MISSING", f"thiếu mô hình khuôn mặt trong {self.dir}")
+            raise FaceError("MODEL_MISSING", f"thiếu mô hình khuôn mặt trong {self.dir} (tải về theo README, mục \"Mô hình khuôn mặt\")")
         self._detector = cv2.FaceDetectorYN.create(str(det), "", (320, 320), DETECT_SCORE)
         self._recognizer = cv2.FaceRecognizerSF.create(str(rec), "")
 

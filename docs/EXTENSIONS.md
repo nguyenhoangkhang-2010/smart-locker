@@ -40,7 +40,10 @@ mô hình đặt ở `backend/models/face/` (không commit). Luồng:
 - `POST /biometric/face/enroll` (ADMIN, `biometric:manage`): ADMIN đăng ký trực tiếp cho một ADMIN/OPERATOR **đang ngồi trước camera**, **bắt buộc `consent: true` và ADMIN nhập lại mật khẩu của mình** (mục 3c).
 - `POST /biometric/face/verify`: người dùng tự xác minh; đúng thì mở "cửa sổ" 2 phút; sai 5 lần khóa 15 phút; sai thì có cảnh báo `FACE_MISMATCH`.
 - `FACE_REQUIRED_FOR_REMOTE_OPEN=true`: mở khẩn cấp từ xa chỉ được khi vừa xác minh khuôn mặt.
-- `DELETE /biometric/face/{phone}`: xóa dữ liệu sinh trắc của người đó.
+- **Không để lộ số đo (mới):** `POST /biometric/face/verify` mặc định chỉ trả `{match, valid_for_seconds}` hoặc `{match:false, reason}` với `reason` là `face` (sai khuôn mặt) hay `turn` (khuôn mặt đúng nhưng chưa qua bước quay mặt), không kèm số nào (`FACE_EXPLAIN`, mặc định bật; đặt `false` thì mọi kiểu thất bại chỉ là `{match:false}`: nghiêm ngặt hơn vì `turn` cho kẻ tấn công biết khuôn mặt đã đúng); độ giống, độ lệch quay mặt, ngưỡng không gửi cho trình duyệt để kẻ tấn công không mò theo điểm số. Số đo ghi ở `audit_log` (`face_verify_ok`/`face_verify_fail`: `score=… delta=… same_person=…`, `face_enroll_liveness_fail`). `FACE_DEBUG=true` (mặc định tắt) gửi lại số đo cho lúc demo và hiệu chỉnh ngưỡng.
+- **Giao diện quét (mới):** khung camera tròn với vòng 8 cung đèn (một cung cho mỗi ngăn tủ, cùng màu với đèn ngăn trên dashboard): sáng dần theo từng bước của thử thách quay mặt, xanh kèm dấu tích khi xong, đỏ và rung một lần khi không xác minh được (không kèm lý do hay số đo). Tôn trọng "giảm chuyển động" của hệ điều hành. Chỉ là lớp hiển thị: phía máy chủ không đổi.
+- `GET /biometric/face`: ADMIN xem ai đã đăng ký (SĐT, vai trò, ngày đồng ý; không bao giờ trả vector); dashboard có thẻ **Khuôn mặt đã đăng ký**.
+- `DELETE /biometric/face/{phone}` `{password}`: ADMIN xóa dữ liệu sinh trắc của người đó, **phải nhập lại mật khẩu ADMIN** (xóa mặt làm nhân viên đó yếu đi vì chưa đăng ký thì mở khẩn cấp không bị đòi xác minh), ghi `audit_log` `face_remove`.
 
 **Demo không cần phần cứng thêm (dùng webcam laptop):** (1) trong `backend/.env` đặt `FACE_ENABLED=true`, chạy lại backend (mô hình đã có ở `backend/models/face/`);
 (2) đăng nhập ADMIN, kéo xuống thẻ "Xác minh khuôn mặt", bấm "Bật camera" (cho phép quyền camera, chỉ chạy được trên `localhost`/HTTPS), nhập SĐT của một tài khoản
@@ -69,7 +72,7 @@ Test dùng ảnh mẫu của scikit-image để chứng minh mô hình thật ch
 
 **Giới hạn trung thực của kiểm tra người thật:**
 1. **Ngưỡng chưa hiệu chỉnh trên webcam thật.** Tôi không có ảnh người quay mặt để đo. Phép đo thật trên ảnh mẫu cho nhiễu yaw cỡ 0,05 đến 0,1, nên ngưỡng 0,20
-   cao hơn nhiễu; quay đầu thật 20 đến 30 độ nên cho yaw cỡ 0,4 đến 0,6. Nếu quay đúng mà vẫn báo "chưa đủ", giao diện in ra độ lệch đo được để bạn chỉnh ngưỡng.
+   cao hơn nhiễu; quay đầu thật 20 đến 30 độ nên cho yaw cỡ 0,4 đến 0,6. Nếu quay đúng mà vẫn báo "chưa đủ", giao diện (khi bật `FACE_DEBUG=true`) in ra độ lệch đo được để bạn chỉnh ngưỡng.
 2. Đây là kiểm tra người thật **chủ động, mức cơ bản**. Một đoạn video quay sẵn cảnh người đó quay mặt, hoặc mặt nạ 3D, có thể qua được. Một ảnh phẳng thì
    khó vì xoay ảnh phẳng không làm mũi lệch so với hai mắt như đầu thật, nhưng chưa được kiểm chứng bằng tấn công thật.
 3. Chỉ giao diện web của dự án này chụp theo thử thách; API vẫn nhận ảnh bất kỳ khi `FACE_LIVENESS=false`.

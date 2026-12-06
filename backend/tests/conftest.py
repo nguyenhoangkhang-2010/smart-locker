@@ -51,8 +51,9 @@ def face_key_file(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def default_flags(monkeypatch):
     """Test không phụ thuộc backend/.env của người chạy: các tính năng mở rộng luôn bắt đầu ở trạng thái tắt."""
-    for name in ("face_enabled", "face_liveness", "face_required_for_remote_open", "anomaly_enabled"):
+    for name in ("face_enabled", "face_liveness", "face_required_for_remote_open", "anomaly_enabled", "face_debug"):
         monkeypatch.setattr(settings, name, False)
+    monkeypatch.setattr(settings, "face_explain", True)                          # mặc định thật: báo lý do thô (khuôn mặt / quay mặt), không có số
 
 
 @pytest.fixture(autouse=True)

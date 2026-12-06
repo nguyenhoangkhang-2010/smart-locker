@@ -66,11 +66,32 @@ ADMIN/OPERATOR vào trung tâm vận hành; SHIPPER tạo đơn (chọn tủ đ�
 
 Hướng dẫn demo từng chức năng, từng bước: [docs/HUONG_DAN_DEMO.md](docs/HUONG_DAN_DEMO.md).
 
+## Mô hình khuôn mặt (tùy chọn, không nằm trong git)
+
+Phần xác minh khuôn mặt (`FACE_ENABLED=true`) cần hai mô hình ONNX từ [OpenCV Zoo](https://github.com/opencv/opencv_zoo), khoảng 39 MB. Thư mục `backend/models/` bị git bỏ qua nên ai clone repo phải tải về. Thiếu hai tệp này thì tính năng báo "Thiếu mô hình khuôn mặt"; phần chính của đề (OTP, tủ, dashboard) vẫn chạy bình thường. Cần cài thêm `pip install -r requirements-ai.txt`.
+
+```powershell
+cd backend
+New-Item -ItemType Directory -Force models\face | Out-Null
+Invoke-WebRequest "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -OutFile models\face\face_detection_yunet_2023mar.onnx
+Invoke-WebRequest "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" -OutFile models\face\face_recognition_sface_2021dec.onnx
+Get-FileHash models\face\*.onnx -Algorithm SHA256
+```
+
+Mã băm SHA-256 của hai tệp đã dùng khi phát triển (so với kết quả lệnh cuối để chắc tệp tải về nguyên vẹn):
+
+| Tệp | Kích thước | SHA-256 |
+|---|---|---|
+| `face_detection_yunet_2023mar.onnx` | 232 589 byte | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
+| `face_recognition_sface_2021dec.onnx` | 38 696 353 byte | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` |
+
+Khóa mã hóa vector khuôn mặt (`backend/keys/face_vector.key`) cũng không nằm trong git: tự tạo ở lần đăng ký đầu tiên, **hãy sao lưu**.
+
 ## Chạy toàn bộ test
 
 ```powershell
 cd backend
-.venv\Scripts\python.exe -m pytest tests -q                 # 302 test: backend, RBAC, đầu cuối, chứng chỉ, power budget, phần mở rộng
+.venv\Scripts\python.exe -m pytest tests -q                 # 499 test: backend, RBAC, đầu cuối, chứng chỉ, power budget, phần mở rộng
 cd ..
 ~\.platformio\penv\Scripts\pio.exe test -e native           # 80 test lõi firmware C++ ngay trên máy
 ~\.platformio\penv\Scripts\pio.exe run -e esp32dev          # biên dịch firmware ESP32
@@ -88,8 +109,9 @@ Private Gateway với `host.wokwi.internal` và Mosquitto cục bộ (mục bên
 
 ```powershell
 cd backend
-.venv\Scripts\python.exe ..	ools\wokwi_demo_setup.py        # bật chế độ demo (sinh device_id, sửa secrets.h và .env, đăng ký tủ)
+.venv\Scripts\python.exe ..\tools\wokwi_demo_setup.py        # bật chế độ demo (sinh device_id, sửa secrets.h và .env, đăng ký tủ)
 .venv\Scripts\python.exe -m app.cli create-user --phone 0900000001 --role ADMIN    # hỏi mật khẩu
+.venv\Scripts\python.exe -m app.cli reset-password --phone 0900000001            # quên mật khẩu và không còn ADMIN nào khác: hỏi mật khẩu mới hai lần
 .venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
 
@@ -105,10 +127,10 @@ Serial Monitor sẽ in `[WIFI] da ket noi` rồi `[MQTT] da ket noi broker`. Đ�
 **Thử gửi và lấy hàng** (sơ đồ có **8 ngăn**: 8 công tắc trượt ở hàng dưới là cửa, đẩy sang phải = mở, sang trái = đóng;
 LED sáng 0,5 s = solenoid được cấp xung). Wokwi không có PCF8574 của đề nên bản mô phỏng dùng 74HC595 + 74HC165 thay thế (chỉ 6 chân ESP32):
 
-1. Dashboard <http://localhost:8000/> → đăng nhập → ô **Tạo đơn**: mã đơn là chữ số (ví dụ `123456`), cỡ Vừa.
+1. Dashboard <http://localhost:8000/> → đăng nhập → tab **Quản trị** → nhóm **Đơn hàng và OTP** → mục **Tạo đơn**: mã đơn là chữ số (ví dụ `123456`), cỡ Vừa.
 2. Trong Wokwi bấm `A`, nhập mã đơn, bấm `#`. TFT hiện "Bo hang, dong cua / Ngan N", LED ngăn N sáng.
 3. Đẩy công tắc ngăn N sang phải (mở), rồi sang trái (đóng). Dashboard chuyển đơn sang "chờ lấy".
-4. Ô **Tin nhắn OTP** của dashboard hiện mã 6 số (bản thử của SMS). Bấm `B`, số ngăn, `#`, OTP, `#`.
+4. Mục **Tin nhắn OTP** (tab **Quản trị**, nhóm **Đơn hàng và OTP**) hiện mã 6 số (bản thử của SMS). Bấm `B`, số ngăn, `#`, OTP, `#`.
 5. LED sáng, đẩy công tắc mở rồi đóng: đơn thành `PICKED`, ngăn trống lại.
 
 Thử **mất mạng**: không có nút ngắt Wi-Fi trong Wokwi; cách gần nhất là dừng backend, thao tác trên tủ (tủ vẫn
