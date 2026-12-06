@@ -248,3 +248,13 @@ def test_the_recipient_page_leads_with_a_large_otp_field(page):
     css = page[page.index("<style>"): page.index("</style>")]
     assert re.search(r"#mp-otp \{ font: 600 26px/1 var\(--mono\); letter-spacing: \.38em;", css)
     assert "#my .card h2 { font-size: 20px; }" in css
+
+
+def test_the_biometric_notice_sits_next_to_the_consent_boxes_and_exposes_no_internals(page):
+    html, _ = split(page)
+    assert "Về dữ liệu sinh trắc" not in html                                              # không còn thẻ riêng ở tab Khuôn mặt
+    for leaked in ("FACE_ENABLED", "ảnh in có thể đánh lừa", "sai 5 lần khóa 15 phút", "hiệu lực 2 phút"):
+        assert leaked not in html, leaked                                                   # thông số bảo mật và cấu hình không hiện cho người dùng
+    for note, consent in (("fs-note", "fs-consent"), ("fe-note", "fe-consent")):
+        a, b = html.index(f'id="{note}"'), html.index(f'id="{consent}"')
+        assert 0 < b - a < 400 and "không lưu ảnh" in html[a:b] and "xóa bất cứ lúc nào" in html[a:b]

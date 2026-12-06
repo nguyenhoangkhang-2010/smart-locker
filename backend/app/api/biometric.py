@@ -5,7 +5,7 @@ import binascii
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import security, state
 from ..config import settings
@@ -16,11 +16,18 @@ router = APIRouter(prefix="/biometric/face", tags=["biometric (mở rộng)"])
 VERIFY_WINDOW_SEC = 120          # xác minh đúng có hiệu lực bấy lâu cho các thao tác nhạy cảm
 MAX_FAILS = 5
 FAIL_LOCK_SEC = 15 * 60
+DEMO_KEY = "face:demo"           # chế độ trình diễn: tạm thời hiện số đo (độ giống, độ lệch) cho buổi báo cáo
+DEMO_MAX_MINUTES = 60
 
 
 def _enabled() -> None:
     if not settings.face_enabled:
         raise HTTPException(404, "face verification is disabled (FACE_ENABLED=false)")
+
+
+def _debug() -> bool:
+    """Có trả số đo cho trình duyệt không: FACE_DEBUG=true (cố định) hoặc ADMIN đang bật chế độ trình diễn (tự tắt theo giờ)."""
+    return settings.face_debug or state.kv.exists(DEMO_KEY)
 
 
 def _decode(image_b64: str) -> bytes:
@@ -45,11 +52,39 @@ def _embed(data: bytes) -> list[float]:
     return _embed_pose(data)[0]
 
 
+def _with_burst(user: dict, action: str, embedding: list[float], extra_b64: Optional[list[str]]) -> list[float]:
+    """Đăng ký bằng trung bình vài khung hình thay vì một ảnh duy nhất (ảnh chính + tối đa FACE_BURST_MAX ảnh phụ).
+
+    Ảnh phụ không có mặt / nhiều mặt thì bỏ qua (khung hình xấu là chuyện thường khi quay liên tiếp). Ảnh phụ của NGƯỜI KHÁC
+    thì từ chối cả lần đăng ký và ghi nhật ký, vì trung bình của hai người sẽ khớp với cả hai."""
+    if not extra_b64:
+        return embedding
+    if len(extra_b64) > settings.face_burst_max:
+        raise HTTPException(422, f"at most {settings.face_burst_max} extra frames")
+    others = []
+    for image in extra_b64:
+        data = _decode(image)
+        try:
+            others.append(face.get_engine().embed(data))
+        except face.FaceError as exc:
+            if exc.code == "MODEL_MISSING":
+                raise HTTPException(503, {"error": exc.code, "message": exc.message})
+            continue
+    if not others:
+        return embedding
+    try:
+        return face.merge(embedding, others, settings.face_threshold)
+    except face.FaceError as exc:
+        security.audit(user, action + "_burst_mismatch")
+        raise HTTPException(422, {"error": exc.code, "message": "các ảnh chụp không phải cùng một người, hãy chụp lại"})
+
+
 class Enroll(BaseModel):
     phone: str
     image_b64: str
     consent: bool
     password: str                               # mật khẩu của ADMIN đang thao tác (xác nhận lại, chống phiên bị chiếm)
+    extra_b64: Optional[list[str]] = Field(default=None, max_length=8)   # ảnh phụ cùng lần ngồi trước camera: lấy trung bình cho ổn định
 
 
 class IssueCode(BaseModel):
@@ -73,6 +108,7 @@ class SelfEnroll(BaseModel):
     password: str                               # nhập lại mật khẩu của chính mình
     code: Optional[str] = None                  # mã cấp phép do ADMIN cấp (nhân viên bắt buộc; ADMIN lần đầu không cần)
     turn_b64: Optional[list[str]] = None        # khi FACE_LIVENESS=true, đăng ký cũng phải qua thử thách quay mặt (như xác minh)
+    extra_b64: Optional[list[str]] = Field(default=None, max_length=8)   # ảnh nhìn thẳng phụ: trung bình với ảnh chính cho vector ổn định
     nonce: Optional[str] = None
 
 
@@ -156,6 +192,44 @@ def challenge(user=Depends(security.current_user)):
     return face.new_challenge(state.kv, user["sub"])
 
 
+class DemoOn(BaseModel):
+    password: str                               # mật khẩu của ADMIN đang bật
+    minutes: int = Field(default=30, ge=1, le=DEMO_MAX_MINUTES)
+
+
+def _demo_state() -> dict:
+    left = state.kv.ttl(DEMO_KEY)
+    return {"on": settings.face_debug or left is not None, "permanent": settings.face_debug,
+            "seconds_left": int(left) if left is not None else 0}
+
+
+@router.get("/demo")
+def demo_status(user=Depends(security.require("biometric:manage"))):
+    """Chế độ trình diễn đang bật hay tắt (chỉ ADMIN)."""
+    _enabled()
+    return _demo_state()
+
+
+@router.post("/demo")
+def demo_on(body: DemoOn, user=Depends(security.require("biometric:manage"))):
+    """ADMIN bật tạm thời việc hiện số đo khuôn mặt để cho giảng viên xem (tối đa 60 phút, tự tắt, nhập lại mật khẩu, có nhật ký).
+    Số đo cho kẻ tấn công biết mình đang gần đúng tới đâu, nên mặc định tắt và chỉ bật có hạn giờ, không sửa .env hay chạy lại máy chủ."""
+    _enabled()
+    _require_password(user, body.password)
+    state.kv.set(DEMO_KEY, user["sub"], body.minutes * 60)
+    security.audit(user, "face_demo_on", None, None, f"{body.minutes} min")
+    return _demo_state()
+
+
+@router.delete("/demo")
+def demo_off(user=Depends(security.require("biometric:manage"))):
+    """Tắt ngay chế độ trình diễn (không cần mật khẩu: tắt thì chỉ làm hệ thống an toàn hơn)."""
+    _enabled()
+    state.kv.delete(DEMO_KEY)
+    security.audit(user, "face_demo_off")
+    return _demo_state()
+
+
 @router.post("/me", status_code=201)
 def enroll_me(body: SelfEnroll, user=Depends(security.current_user)):
     """Người dùng tự đăng ký khuôn mặt của chính mình. Luôn cần consent và nhập lại mật khẩu.
@@ -187,10 +261,11 @@ def enroll_me(body: SelfEnroll, user=Depends(security.current_user)):
         lv = _finish_liveness(direction, yaw0, embedding, body.turn_b64)
         if not lv["passed"]:
             detail = {"error": "LIVENESS_FAILED", "message": "không qua thử thách quay mặt"}
-            if settings.face_debug:
+            if _debug():
                 detail["liveness"] = lv
             security.audit(user, "face_enroll_liveness_fail", None, None, _measure_text(None, lv))
             raise HTTPException(422, detail)
+    embedding = _with_burst(user, "face_enroll_self", embedding, body.extra_b64)
     _check_duplicates(user["sub"], user["phone"], role, embedding)
     face.enroll(user["sub"], embedding)
     if needs_code:
@@ -225,7 +300,7 @@ def enroll(body: Enroll, user=Depends(security.require("biometric:manage"))):
         raise HTTPException(404, "user not found")
     if target[0]["role"] not in ("ADMIN", "OPERATOR"):
         raise HTTPException(422, "face verification is only for ADMIN and OPERATOR accounts")
-    embedding = _embed(_decode(body.image_b64))
+    embedding = _with_burst(user, "face_enroll", _embed(_decode(body.image_b64)), body.extra_b64)
     _check_duplicates(str(target[0]["user_id"]), body.phone, target[0]["role"], embedding)
     face.enroll(str(target[0]["user_id"]), embedding)
     security.audit(user, "face_enroll", None, None, body.phone)
@@ -273,7 +348,7 @@ def verify(body: Verify, user=Depends(security.current_user)):
         state.kv.set(face.ok_key(user["sub"]), "1", VERIFY_WINDOW_SEC)
         security.audit(user, "face_verify_ok", None, None, _measure_text(score, liveness))
         out = {"match": True, "valid_for_seconds": VERIFY_WINDOW_SEC}
-        if settings.face_debug:
+        if _debug():
             out["score"] = round(score, 3)
             if liveness:
                 out["liveness"] = liveness
@@ -286,7 +361,7 @@ def verify(body: Verify, user=Depends(security.current_user)):
     out = {"match": False}
     if settings.face_explain:
         out["reason"] = "face" if not face.is_match(score) else "turn"      # nhận diện sai người, hay đúng người mà chưa qua bước quay mặt
-    if settings.face_debug:
+    if _debug():
         out["score"] = round(score, 3)
         if liveness:
             out["liveness"] = liveness

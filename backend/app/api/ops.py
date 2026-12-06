@@ -4,8 +4,9 @@ from typing import Optional
 
 import psycopg2.errors
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from .. import otp as otp_lib
 from .. import security, state
 from ..db import query
 from ..hub import hub
@@ -255,13 +256,44 @@ def my_parcels(user=Depends(security.current_user)):
         WHERE {where} ORDER BY p.created_at DESC LIMIT 100""", (arg,))
 
 
+def _mask_phone(phone: str) -> str:
+    """OPERATOR xem đơn để theo dõi, không cần số đầy đủ của người nhận: 0726319125 -> 072****125."""
+    return phone if len(phone) < 7 else f"{phone[:3]}****{phone[-3:]}"
+
+
 @router.get("/parcels")
 def list_parcels(status: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
                  user=Depends(security.require("dashboard:view"))):
-    return query("""
-        SELECT parcel_id, locker_id, comp_no, size_code, status, created_at, deposited_at, picked_at
-        FROM parcels WHERE (%s::text IS NULL OR status = %s) ORDER BY created_at DESC LIMIT %s""",
+    """Tất cả đơn cho ADMIN/OPERATOR: tra lại mã đơn đã quên, thấy đơn chưa bỏ vào tủ, đơn có người nhận chưa có tài khoản."""
+    rows = query("""
+        SELECT p.parcel_id, p.locker_id, p.comp_no, p.size_code, p.status, p.created_at, p.deposited_at, p.picked_at,
+               p.otp_expires_at, p.require_face, p.recipient_phone,
+               (SELECT u.role FROM users u WHERE u.user_id = p.created_by) AS created_by_role,
+               EXISTS (SELECT 1 FROM users r WHERE r.phone = p.recipient_phone AND r.active) AS recipient_has_account
+        FROM parcels p WHERE (%s::text IS NULL OR p.status = %s) ORDER BY p.created_at DESC LIMIT %s""",
                  (status, status, limit))
+    if "admin:manage" not in user.get("perms", []):
+        for r in rows:
+            r["recipient_phone"] = _mask_phone(r["recipient_phone"])
+    return rows
+
+
+@router.post("/parcels/{parcel_id}/cancel")
+def cancel_parcel(parcel_id: str, user=Depends(security.require("parcel:deposit"))):
+    """Hủy đơn CHƯA bỏ vào tủ (quên mã đơn, nhập nhầm số người nhận...). ADMIN hủy được mọi đơn, shipper chỉ hủy đơn của mình.
+    Đơn chuyển sang EXPIRED nên tủ từ chối mã đó; bản băm đơn chờ gửi trong tủ (để gửi hàng offline) bị thu hồi.
+    Mã đơn đã dùng thì không dùng lại được: tạo đơn mới với mã khác."""
+    row = query("SELECT status, created_by::text AS created_by, locker_id, offline_salt FROM parcels WHERE parcel_id = %s", (parcel_id,))
+    if not row or ("admin:manage" not in user.get("perms", []) and row[0]["created_by"] != user["sub"]):
+        raise HTTPException(404, "parcel not found")
+    done = query("UPDATE parcels SET status = 'EXPIRED' WHERE parcel_id = %s AND status = 'CREATED' RETURNING parcel_id", (parcel_id,))
+    if not done:
+        raise HTTPException(409, {"error": "NOT_CANCELLABLE", "message": "chỉ hủy được đơn chưa bỏ vào tủ", "status": row[0]["status"]})
+    security.audit(user, "cancel_parcel", row[0]["locker_id"], None, parcel_id)
+    if row[0]["locker_id"] and row[0]["offline_salt"]:
+        state.bridge.send(Command(row[0]["locker_id"], "revoke_parcel",
+                                  {"hash": otp_lib.hash_parcel(parcel_id, row[0]["offline_salt"])}))
+    return {"parcel_id": parcel_id, "status": "EXPIRED"}
 
 
 # ---------- cảnh báo, sự kiện, thống kê ----------
@@ -273,6 +305,43 @@ def list_alerts(acknowledged: Optional[bool] = None, limit: int = Query(50, ge=1
         SELECT id, created_at, locker_id, comp_no, type, severity, message, acknowledged
         FROM alerts WHERE (%s::boolean IS NULL OR acknowledged = %s)
         ORDER BY created_at DESC, id DESC LIMIT %s""", (acknowledged, acknowledged, limit))
+
+
+@router.get("/alerts/grouped")
+def list_alerts_grouped(acknowledged: Optional[bool] = None, limit: int = Query(50, ge=1, le=500),
+                        user=Depends(security.require("dashboard:view"))):
+    """Gộp cảnh báo lặp (cùng tủ, cùng ngăn, cùng loại, cùng trạng thái đã xem) thành một dòng "×N".
+
+    Tủ mất kết nối 13 lần là MỘT sự cố lặp lại, không phải 13 sự cố. Dòng gộp lấy mức độ và nội dung của lần mới nhất.
+    Bản ghi gốc vẫn nguyên trong bảng alerts (GET /alerts vẫn trả từng dòng).
+    """
+    return query("""
+        SELECT locker_id, comp_no, type, acknowledged, count(*)::int AS count,
+               min(created_at) AS first_at, max(created_at) AS last_at,
+               (array_agg(severity ORDER BY created_at DESC, id DESC))[1] AS severity,
+               (array_agg(message  ORDER BY created_at DESC, id DESC))[1] AS message,
+               max(id) AS latest_id
+        FROM alerts WHERE (%s::boolean IS NULL OR acknowledged = %s)
+        GROUP BY locker_id, comp_no, type, acknowledged
+        ORDER BY max(created_at) DESC, max(id) DESC LIMIT %s""", (acknowledged, acknowledged, limit))
+
+
+class AckGroup(BaseModel):
+    type: str = Field(min_length=1, max_length=40)
+    locker_id: Optional[str] = Field(default=None, max_length=64)
+    comp_no: Optional[int] = Field(default=None, ge=1, le=255)
+
+
+@router.post("/alerts/ack-group")
+def acknowledge_group(body: AckGroup, user=Depends(security.require("dashboard:view"))):
+    """Đánh dấu đã xem cả nhóm cảnh báo lặp bằng một thao tác."""
+    rows = query("""UPDATE alerts SET acknowledged = true
+                    WHERE acknowledged = false AND type = %s
+                      AND locker_id IS NOT DISTINCT FROM %s AND comp_no IS NOT DISTINCT FROM %s
+                    RETURNING id""", (body.type, body.locker_id, body.comp_no))
+    if not rows:
+        raise HTTPException(404, "no open alerts in that group")
+    return {"acknowledged": len(rows)}
 
 
 @router.post("/alerts/{alert_id}/ack")

@@ -107,6 +107,23 @@ def cosine(a: list[float], b: list[float]) -> float:
     return float(x @ y / (np.linalg.norm(x) * np.linalg.norm(y)))
 
 
+def merge(primary: list[float], others: list[list[float]], min_cos: float) -> list[float]:
+    """Gộp vector của nhiều khung hình (cùng một lần đăng ký) thành MỘT vector trung bình, đã chuẩn hóa.
+
+    Một khung hình lệch sáng hay lệch góc có thể làm mẫu đăng ký kém, về sau người thật bị từ chối. Trung bình vài khung hình
+    ổn định hơn một khung. Nhưng trung bình của HAI người khác nhau lại khớp với cả hai (cosine khoảng sqrt((1+c)/2) với mỗi người),
+    nên khung nào không cùng người với khung chính (cosine < min_cos) làm cả lần đăng ký bị từ chối thay vì lẳng lặng bỏ qua.
+    """
+    import numpy as np
+
+    unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
+    for other in others:
+        if cosine(primary, other) < min_cos:
+            raise FaceError("BURST_MISMATCH", "các ảnh chụp không phải cùng một người")
+    mean = np.mean([unit(v) for v in [primary, *others]], axis=0)
+    return (mean / np.linalg.norm(mean)).tolist()
+
+
 # ---- mã hóa vector khi lưu (Fernet: AES-128-CBC + HMAC-SHA256). Khóa mất thì vector không đọc lại được: người dùng đăng ký lại.
 _fernet_cache = None
 

@@ -32,6 +32,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _local(moment: datetime) -> datetime:
+    """Giờ địa phương cho tin nhắn gửi người nhận: ghi UTC thì người đọc tưởng hạn ngắn hơn thực tế (UTC+7 lệch 7 tiếng)."""
+    return moment.astimezone(timezone(timedelta(hours=settings.local_utc_offset_hours)))
+
+
 def create_parcel(parcel_id: str, recipient_phone: str, size_code: str = "M",
                   locker_id: Optional[str] = None, created_by: Optional[str] = None,
                   require_face: bool = False) -> None:
@@ -175,7 +180,7 @@ def on_deposit_done(locker_id: str, comp_no: int, parcel_id: str,
             cur.execute("SELECT name FROM lockers WHERE locker_id = %s", (locker_id,))
             locker = cur.fetchone()
             body = (f"Don {parcel['parcel_id']} da o tu {locker['name'] if locker else locker_id}, "
-                    f"ngan {comp_no}. Ma lay hang: {code} (het han {expires:%d/%m %H:%M} UTC).")
+                    f"ngan {comp_no}. Ma lay hang: {code} (het han {_local(expires):%d/%m %H:%M}).")
             if parcel["require_face"]:
                 body += " Hang gia tri cao: xac thuc khuon mat tren ung dung truoc khi lay."
             cur.execute(

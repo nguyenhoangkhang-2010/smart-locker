@@ -95,6 +95,7 @@ class Settings:
     # Khóa đăng nhập: 5 lần sai từ MỘT địa chỉ IP khóa cặp (số, IP); ngưỡng chung cho cả số cao hơn để chống dò phân tán
     login_global_max_fails = 25
     face_code_tries = 5
+    face_burst_max = 4                                     # số ảnh phụ tối đa khi đăng ký (cùng ảnh chính: trung bình tối đa 5 ảnh)
     face_threshold = float(os.getenv("FACE_THRESHOLD", "0.363"))   # ngưỡng cosine khuyến nghị của SFace
     face_required_for_remote_open = _bool("FACE_REQUIRED_FOR_REMOTE_OPEN", False)
     # Kiểm tra "người thật" bằng thử thách quay mặt (chống ảnh tĩnh). Tắt mặc định; chưa hiệu chỉnh ngưỡng trên webcam thật nên
@@ -119,6 +120,7 @@ class Settings:
     # Hằng số nghiệp vụ (docs/CONTRACT.md)
     otp_length = 6
     otp_ttl_hours = 72
+    local_utc_offset_hours = int(os.getenv("LOCAL_UTC_OFFSET_HOURS", "7"))   # giờ hiện trong tin nhắn cho người nhận (Việt Nam UTC+7); hệ thống vẫn lưu UTC
     max_wrong_otp = 5
     otp_lock_minutes = 15
     open_too_long_sec = 60

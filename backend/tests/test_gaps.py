@@ -528,3 +528,4 @@ def test_a_newly_registered_locker_has_eight_compartments():
     lockers.register_locker("LOCKER-NEW", "Moi")
     rows = query("SELECT comp_no, size_code FROM compartments WHERE locker_id = 'LOCKER-NEW' ORDER BY comp_no")
     assert [r["size_code"] for r in rows] == list("SSSMMMLL") and [r["comp_no"] for r in rows] == list(range(1, 9))
+

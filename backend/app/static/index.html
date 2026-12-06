@@ -236,6 +236,7 @@
   .sev { display: inline-flex; gap: 6px; font: 650 13px/1.5 var(--body-font); white-space: nowrap; color: var(--ink-2); } .sev i { font-style: normal; }
   .alert .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .alert .msg { color: var(--ink-2); font-size: 13.5px; line-height: 1.4; margin-top: 1px; overflow-wrap: anywhere; }
+  .alert .times { margin-left: 8px; padding: 0 6px; border-radius: var(--r-chip); background: var(--ink); color: var(--page); font: 700 12px/18px var(--body-font); font-variant-numeric: tabular-nums; vertical-align: 1px; }
   .alert .when { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .btn.sm { min-height: 28px; padding: 3px 10px; font-size: 13px; }
   .list { max-height: 420px; overflow-y: auto; }
@@ -248,7 +249,6 @@
   .tip { position: fixed; z-index: 10; pointer-events: none; display: none; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; padding: 8px 10px; font-size: 12px; min-width: 170px; }
   .tip .r { display: flex; gap: 8px; align-items: center; } .tip .k { width: 10px; height: 3px; border-radius: 2px; } .tip .v { font-weight: 600; margin-left: auto; padding-left: 12px; }
   .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--steel); color: var(--on-steel); padding: 11px 18px; border-radius: 2px; z-index: 40; max-width: 90vw; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
-  .bio-note { font-size: 14px; line-height: 1.65; color: var(--ink-2); max-width: 62ch; }
 
   /* ===== đăng nhập: bức tường tủ khóa + biểu mẫu ===== */
   #login { min-height: 100vh; display: grid; grid-template-columns: 1.15fr 1fr; }
@@ -525,14 +525,6 @@
             <div class="faceout" id="face-out" role="status" aria-live="polite"></div>
 
           </div>
-          <div class="card sect">
-            <div class="head"><div><h2>Về dữ liệu sinh trắc</h2></div></div>
-            <div class="bio-note">
-              Chỉ lưu vector đặc trưng 128 số (đã mã hóa khi lưu), không lưu ảnh. Chỉ đăng ký khi người đó đồng ý và có thể xóa bất cứ lúc nào.
-              Xác minh đúng có hiệu lực 2 phút; sai 5 lần khóa 15 phút. Mô hình không có kiểm tra người thật, nên ảnh in có thể đánh lừa:
-              đây là lớp phụ, không thay OTP. Tính năng tắt mặc định (FACE_ENABLED).
-            </div>
-          </div>
         </div>
       </section>
 
@@ -541,6 +533,11 @@
           <button type="button" role="tab" data-sub="orders" aria-selected="true">Đơn hàng và OTP</button>
           <button type="button" role="tab" data-sub="people" aria-selected="false" tabindex="-1">Tài khoản</button>
           <button type="button" role="tab" data-sub="faces" aria-selected="false" tabindex="-1" hidden>Khuôn mặt đã đăng ký</button>
+        </div>
+        <div class="card sect" id="orders-card" data-group="orders" hidden>
+          <div class="head"><div><h2>Đơn hàng</h2><div class="sub">Tra lại mã đơn đã quên; đơn chưa bỏ vào tủ có thể hủy</div></div>
+            <span class="actions"><select id="orders-status" aria-label="Lọc theo trạng thái"><option value="">Mọi trạng thái</option><option value="CREATED">Chờ gửi vào tủ</option><option value="DEPOSITED">Đang chờ lấy</option><option value="PICKED">Đã lấy</option><option value="EXPIRED">Hết hạn hoặc đã hủy</option></select><button class="btn" id="orders-reload">Tải lại</button></span></div>
+          <div class="scroll list" id="orders"></div>
         </div>
         <div class="grid-auto">
       <div class="card sect" id="parcel-card" data-group="orders" hidden>
@@ -581,6 +578,11 @@
       <div class="card sect" id="facelist-card" data-group="faces" hidden>
         <div class="head"><div><h2>Khuôn mặt đã đăng ký</h2><div class="sub">Chỉ cho biết ai đã đăng ký, không bao giờ hiện vector. Xóa phải nhập lại mật khẩu của bạn</div></div><button class="btn" id="facelist-reload">Tải lại</button></div>
         <div class="list" id="facelist"></div>
+      </div>
+      <div class="card sect" id="demo-card" data-group="faces" hidden>
+        <div class="head"><div><h2>Chế độ trình diễn</h2><div class="sub">Tạm thời hiện số đo (độ giống, độ lệch quay mặt) khi xác minh, để cho giảng viên xem. Tự tắt khi hết giờ, mặc định luôn tắt</div></div>
+          <span class="actions"><button class="btn primary" id="demo-on">Bật 30 phút</button><button class="btn" id="demo-off" hidden>Tắt ngay</button></span></div>
+        <div class="sub" id="demo-state" role="status"></div>
       </div>
         </div>
       </section>
@@ -626,6 +628,7 @@
     <input id="fs-code" placeholder="Mã cấp phép (8 số)" inputmode="numeric" maxlength="8" autocomplete="off">
     <input id="fs-pass" type="password" placeholder="Mật khẩu của bạn" autocomplete="current-password" required>
     <label class="sub" id="fs-file-label">Hoặc chọn ảnh có sẵn (đúng một khuôn mặt, nhìn thẳng): <input type="file" id="fs-file" accept="image/*"></label>
+    <div class="sub" id="fs-note">Chỉ lưu vector đặc trưng (đã mã hóa), không lưu ảnh. Bạn có thể xóa bất cứ lúc nào.</div>
     <label class="sub"><input type="checkbox" id="fs-consent"> Tôi đồng ý lưu vector đặc trưng khuôn mặt (không lưu ảnh)</label>
     <button class="btn primary" type="submit" id="fs-go" disabled>Đăng ký khuôn mặt của tôi</button>
   </form>
@@ -633,6 +636,7 @@
     <div class="sub"><b>ADMIN đăng ký trực tiếp</b> khi nhân viên đang ngồi trước camera này.</div>
     <input id="fe-phone" placeholder="SĐT nhân viên cần đăng ký" required>
     <input id="fe-pass" type="password" placeholder="Mật khẩu của bạn (xác nhận)" autocomplete="current-password" required>
+    <div class="sub" id="fe-note">Chỉ lưu vector đặc trưng (đã mã hóa), không lưu ảnh. Người này có thể xóa bất cứ lúc nào.</div>
     <label class="sub"><input type="checkbox" id="fe-consent"> Người này đã đồng ý đăng ký sinh trắc</label>
     <label class="sub">Hoặc chọn ảnh có sẵn (đúng một khuôn mặt, nhìn thẳng): <input type="file" id="fe-file" accept="image/*"></label>
     <button class="btn primary" type="submit" id="fe-go" disabled>Đăng ký khuôn mặt cho nhân viên</button>
@@ -725,7 +729,7 @@ function resetSessionUi() {
   document.querySelectorAll(".faceout").forEach((o) => { o.textContent = ""; o.className = "faceout"; });
   document.querySelectorAll("#app form input, #my form input, dialog input").forEach((i) => { if (i.type === "checkbox") i.checked = false; else if (i.type === "file") i.value = ""; else i.value = ""; });
   $("#face-verify").disabled = true; $("#my-face-verify").disabled = true;
-  enrollMe = null; $("#recent-logins").replaceChildren(); $("#pending").replaceChildren(); $("#sms").replaceChildren(); $("#facelist").replaceChildren(); $("#facelist-card").hidden = true; faceList.off = false;
+  enrollMe = null; $("#recent-logins").replaceChildren(); $("#pending").replaceChildren(); $("#sms").replaceChildren(); $("#orders").replaceChildren(); $("#facelist").replaceChildren(); $("#facelist-card").hidden = true; $("#demo-card").hidden = true; clearInterval(demo.timer); faceList.off = false;
 }
 function toast(msg) { const t = h("div", { class: "toast", role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 
@@ -847,12 +851,61 @@ async function loadFaceList() {
   if (!can("biometric:manage") || faceList.off) return;
   try {
     const rows = await api("/biometric/face");
-    $("#facelist-card").hidden = false; syncAdminSub();
+    $("#facelist-card").hidden = false; syncAdminSub(); loadDemo();
     $("#facelist").replaceChildren(...(rows.length ? rows.map((r) => h("div", { class: "pending-row" },
       h("span", {}, `${r.phone} · ${r.role} · đồng ý ${dt(r.consent_at)}`),
       h("span", { class: "actions" }, h("button", { class: "btn danger", onclick: () => removeFace(r) }, "Xóa")))) : [h("div", { class: "empty" }, "Chưa ai đăng ký khuôn mặt")]));
   } catch (e) { if (e.status === 404) { faceList.off = true; $("#facelist-card").hidden = true; syncAdminSub(); } }
 }
+/* ---------- ADMIN: danh sách đơn hàng (tra mã đơn đã quên, hủy đơn chưa bỏ vào tủ) ---------- */
+const lockerName = (id) => ((state.lockers || []).find((l) => l.locker_id === id) || {}).name || id || "chưa gán";
+async function loadOrders() {
+  if (!can("parcel:deposit") || !can("dashboard:view")) return;
+  try {
+    const list = await api(`/parcels?limit=200${$("#orders-status").value ? "&status=" + $("#orders-status").value : ""}`);
+    const short = (iso) => dt(iso).slice(0, 11);                  // dd/mm hh:mm, bảng này không cần giây
+    $("#orders").replaceChildren(list.length ? tableOf(["Mã đơn", "Trạng thái", "Người nhận", "Tủ", "Tạo lúc", "Gửi vào tủ", "Đã lấy", ""],
+      list.map((p) => [h("span", {}, p.parcel_id, h("div", { class: "sub" }, `${p.require_face ? "cần khuôn mặt · " : ""}${p.created_by_role ? p.created_by_role + " tạo" : ""}`)),
+        pill(p.status === "EXPIRED" ? "Hết hạn / đã hủy" : PARCEL_VN[p.status] || p.status, PARCEL_COLOR[p.status]),
+        h("span", {}, p.recipient_phone || "", p.recipient_has_account === false ? h("div", {}, pill("chưa có tài khoản", "b-amber")) : ""),   // chỉ khi server nói rõ là false: backend cũ không gửi trường này thì không được báo sai
+        h("span", { style: "white-space:nowrap" }, lockerName(p.locker_id), p.comp_no ? h("div", { class: "sub" }, `ngăn ${p.comp_no}`) : ""),
+        short(p.created_at), p.deposited_at ? short(p.deposited_at) : "", p.picked_at ? short(p.picked_at) : "",
+        p.status === "CREATED" ? h("button", { class: "btn sm danger", onclick: () => cancelOrder(p) }, "Hủy đơn") : ""]),
+      { stack: true, left: [1, 2, 3, 7], time: [4, 5, 6] }) : h("div", { class: "empty" }, "Chưa có đơn nào"));
+  } catch (e) { if (e.message !== "401") toast("Không tải được danh sách đơn"); }
+}
+async function cancelOrder(p) {
+  if (!confirm(`Hủy đơn ${p.parcel_id}? Tủ sẽ không nhận mã này nữa và mã không dùng lại được, muốn gửi tiếp thì tạo đơn mới với mã khác.`)) return;
+  try { await api(`/parcels/${encodeURIComponent(p.parcel_id)}/cancel`, { method: "POST" }); toast(`Đã hủy đơn ${p.parcel_id}`); }
+  catch (e) { toast(e.status === 409 ? "Đơn này đã bỏ vào tủ hoặc đã đóng, không hủy được" : "Không hủy được đơn"); }
+  loadOrders();
+}
+$("#orders-status").addEventListener("change", loadOrders);
+$("#orders-reload").addEventListener("click", loadOrders);
+/* Chế độ trình diễn: số đo chỉ hiện khi ADMIN bật, có hạn giờ; trang đếm ngược và tự cập nhật khi hết giờ. */
+const demo = { until: 0, timer: null };
+function paintDemo(st) {
+  clearInterval(demo.timer);
+  demo.until = st.on && !st.permanent ? Date.now() + st.seconds_left * 1000 : 0;
+  $("#demo-on").hidden = st.on; $("#demo-off").hidden = !st.on || st.permanent;
+  const tick = () => {
+    const left = Math.max(0, Math.round((demo.until - Date.now()) / 1000));
+    $("#demo-state").textContent = st.permanent ? "Đang hiện số đo cố định (FACE_DEBUG=true trong .env)"
+      : st.on && left > 0 ? `Đang hiện số đo, còn ${Math.floor(left / 60)}:${pad(left % 60)}` : "Đang tắt: số đo không được gửi về trình duyệt";
+    if (st.on && !st.permanent && left === 0) { clearInterval(demo.timer); loadDemo(); }
+  };
+  tick(); if (st.on && !st.permanent) demo.timer = setInterval(tick, 1000);
+}
+async function loadDemo() {
+  try { paintDemo(await api("/biometric/face/demo")); $("#demo-card").hidden = false; }
+  catch (e) { $("#demo-card").hidden = true; }
+}
+$("#demo-on").addEventListener("click", async () => {
+  const pw = await askPassword("Nhập mật khẩu của bạn để bật hiện số đo trong 30 phút"); if (!pw) return;
+  try { paintDemo(await api("/biometric/face/demo", { method: "POST", body: JSON.stringify({ password: pw, minutes: 30 }) })); toast("Đã bật chế độ trình diễn 30 phút"); }
+  catch (e) { toast(faceError(e)); }
+});
+$("#demo-off").addEventListener("click", async () => { try { paintDemo(await api("/biometric/face/demo", { method: "DELETE" })); toast("Đã tắt chế độ trình diễn"); } catch (e) { toast(faceError(e)); } });
 async function removeFace(r) {
   if (!confirm(`Xóa khuôn mặt đã đăng ký của ${r.phone} (${r.role})? Người này sẽ không còn bị đòi xác minh khuôn mặt cho tới khi đăng ký lại.`)) return;
   const pw = await askPassword(`Nhập mật khẩu của bạn để xóa khuôn mặt của ${r.phone}`); if (!pw) return;
@@ -1175,15 +1228,23 @@ async function fileToB64(input) {
 }
 // Xác minh bằng camera. Nếu hệ thống bật kiểm tra người thật (FACE_LIVENESS): server ra thử thách quay mặt ngẫu nhiên,
 // ta chụp ảnh nhìn thẳng rồi vài ảnh lúc quay mặt, gửi kèm nonce.
-async function captureLive(videoSel, outSel, me) {      // ảnh nhìn thẳng (+ ảnh quay mặt và nonce khi hệ thống bật FACE_LIVENESS)
+// Đăng ký lấy trung bình vài khung hình nhìn thẳng (extra = số ảnh phụ) để mẫu ổn định hơn một ảnh đơn; xác minh chỉ cần một ảnh.
+const EXTRA_FRAMES = 3;
+async function frames(videoSel, n) { const out = []; for (let i = 0; i < n; i++) { await sleep(300); out.push(snapshot(videoSel)); } return out; }
+async function captureLive(videoSel, outSel, me, extra = 0) {      // ảnh nhìn thẳng (+ ảnh quay mặt và nonce khi hệ thống bật FACE_LIVENESS)
   me = me || await api("/biometric/face/me");
   const fid = faceid(videoSel);
-  if (!me.liveness) { fid.set("busy"); return { image_b64: snapshot(videoSel) }; }
+  if (!me.liveness) {
+    const body = { image_b64: snapshot(videoSel) };
+    if (extra) { faceMsg("Giữ yên một chút...", "", outSel); body.extra_b64 = await frames(videoSel, extra); }
+    fid.set("busy"); return body;
+  }
   const chal = await api("/biometric/face/challenge", { method: "POST" });
   const side = chal.direction === "right" ? "PHẢI" : "TRÁI";
   fid.set("look", { ms: 1500 });
   faceMsg("Nhìn thẳng vào camera và giữ yên...", "", outSel); await sleep(1500);
   const body = { image_b64: snapshot(videoSel), turn_b64: [], nonce: chal.nonce };
+  if (extra) body.extra_b64 = await frames(videoSel, extra);                  // vẫn đang nhìn thẳng, trước khi quay mặt
   fid.set("turn", { dir: chal.direction, ms: 2800, say: `Quay mặt sang bên ${side === "PHẢI" ? "phải" : "trái"}` });
   faceMsg(`Bây giờ quay mặt sang bên ${side} của bạn, giữ khoảng 2 giây`, "", outSel); await sleep(800);
   for (let i = 0; i < 4; i++) { await sleep(500); body.turn_b64.push(snapshot(videoSel)); }
@@ -1211,6 +1272,7 @@ function faceError(e) {
   const d = (e.body && e.body.detail) || {};
   const code = typeof d === "object" ? d.error : "";
   if (code === "OLD_FACE_REQUIRED") return "Muốn thay khuôn mặt, hãy bấm Xác minh tôi (bằng khuôn mặt hiện tại) trước";
+  if (code === "BURST_MISMATCH") return "Các ảnh chụp không cùng một người (có người khác vào khung hình?). Chỉ một người trước camera rồi chụp lại";
   if (code === "FACE_DUPLICATE") return "Khuôn mặt này đã được đăng ký cho một tài khoản khác. Hãy liên hệ quản trị viên";
   if (code === "LIVENESS_REQUIRED") return "Cần làm theo hướng dẫn quay mặt: hãy dùng camera (không dùng ảnh có sẵn)";
   if (code === "LIVENESS_FAILED") return "Không qua thử thách quay mặt" + (d.liveness ? ` (lệch ${d.liveness.delta}, cần ${d.liveness.needed === "right" ? "≤ -" : "≥ "}${d.liveness.min_delta})` : "") + ". Hãy thử lại, quay rõ hơn";
@@ -1290,9 +1352,11 @@ $("#fe-file").addEventListener("change", updateOpsEnroll);
 $("#face-enroll").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    const image = (await fileToB64($("#fe-file"))) || snapshot("#cam-enroll");
+    const upload = await fileToB64($("#fe-file"));
+    const image = upload || snapshot("#cam-enroll");
+    const extra_b64 = upload ? undefined : await frames("#cam-enroll", EXTRA_FRAMES);   // ảnh tải lên chỉ có một ảnh; camera thì lấy thêm vài khung
     faceid("#cam-enroll").set("busy");
-    await api("/biometric/face/enroll", { method: "POST", body: JSON.stringify({ phone: $("#fe-phone").value.trim(), image_b64: image, consent: $("#fe-consent").checked, password: $("#fe-pass").value }) });
+    await api("/biometric/face/enroll", { method: "POST", body: JSON.stringify({ phone: $("#fe-phone").value.trim(), image_b64: image, extra_b64, consent: $("#fe-consent").checked, password: $("#fe-pass").value }) });
     $("#fe-pass").value = "";
     faceid("#cam-enroll").result(true, "Đã đăng ký");
     faceMsg(`Đã đăng ký khuôn mặt cho ${$("#fe-phone").value} (chỉ lưu vector, không lưu ảnh)`, "ok", "#enroll-out");
@@ -1315,7 +1379,7 @@ $("#face-self").addEventListener("submit", async (e) => {
   e.preventDefault();
   const mine = state.view === "my", cardOut = mine ? "#my-face-out" : "#face-out";
   try {
-    const cap = (!enrollMe.liveness && $("#fs-file").files.length) ? { image_b64: await fileToB64($("#fs-file")) } : await captureLive("#cam-enroll", "#enroll-out", enrollMe);
+    const cap = (!enrollMe.liveness && $("#fs-file").files.length) ? { image_b64: await fileToB64($("#fs-file")) } : await captureLive("#cam-enroll", "#enroll-out", enrollMe, EXTRA_FRAMES);
     const body = { ...cap, consent: $("#fs-consent").checked, password: $("#fs-pass").value };
     if (!$("#fs-code").hidden && $("#fs-code").value) body.code = $("#fs-code").value.trim();
     await api("/biometric/face/me", { method: "POST", body: JSON.stringify(body) });
@@ -1415,15 +1479,17 @@ function renderAlerts(list) {
   const host = $("#alerts");
   if (!list.length) { host.replaceChildren(h("div", { class: "empty" }, "Không có cảnh báo")); return; }
   const many = state.lockers.length > 1;                                  // chỉ ghi mã tủ khi có nhiều tủ; một tủ thì thừa
-  host.replaceChildren(...list.map((a) => { const sv = SEV[a.severity] || SEV.low;
-    return h("div", { class: `alert sev-${a.severity}${a.acknowledged ? " acked" : ""}` },
+  host.replaceChildren(...list.map((g) => { const sv = SEV[g.severity] || SEV.low, rep = g.count > 1;
+    const where = `${many && g.locker_id ? " · " + g.locker_id : ""}${g.comp_no ? " · ngăn " + g.comp_no : ""}`;
+    const when = rep ? `lần cuối ${dt(g.last_at)} · đầu tiên ${dt(g.first_at)}${where}` : `${dt(g.last_at)}${where}`;
+    return h("div", { class: `alert sev-${g.severity}${g.acknowledged ? " acked" : ""}` },
       h("span", { class: "sev" }, h("i", { style: `color:${sv.color}`, "aria-hidden": "true" }, sv.icon), sv.label),
       h("div", { class: "what" },
-        h("div", { class: "line" }, h("strong", {}, ALERT_VN[a.type] || a.type), h("span", { class: "when" }, `${dt(a.created_at)}${many && a.locker_id ? " · " + a.locker_id : ""}${a.comp_no ? " · ngăn " + a.comp_no : ""}`)),
-        h("div", { class: "msg" }, a.message)),
-      a.acknowledged ? h("span", { class: "sub" }, "Đã xem") : h("button", { class: "btn sm", onclick: () => ack(a.id) }, "Đã xem")); }));
+        h("div", { class: "line" }, h("strong", {}, ALERT_VN[g.type] || g.type, rep ? h("span", { class: "times", title: `${g.count} lần cùng loại` }, `×${g.count}`) : ""), h("span", { class: "when" }, when)),
+        h("div", { class: "msg" }, g.message)),
+      g.acknowledged ? h("span", { class: "sub" }, "Đã xem") : h("button", { class: "btn sm", onclick: () => ackGroup(g) }, rep ? `Đã xem cả ${g.count}` : "Đã xem")); }));
 }
-async function ack(id) { await api(`/alerts/${id}/ack`, { method: "POST" }); refresh(); }
+async function ackGroup(g) { await api("/alerts/ack-group", { method: "POST", body: JSON.stringify({ type: g.type, locker_id: g.locker_id, comp_no: g.comp_no }) }); refresh(); }
 const EVENT_COLOR = { DEPOSIT: "b-blue", PICKUP: "b-green", DOOR_OPEN: "b-amber", DOOR_CLOSE: "b-gray", TAMPER: "b-red", HEARTBEAT: "b-gray", OTP_LOCKOUT: "b-red" };
 const PARCEL_COLOR = { CREATED: "b-amber", DEPOSITED: "b-blue", PICKED: "b-green", EXPIRED: "b-red" };
 const SMS_COLOR = { SENT: "b-green", QUEUED: "b-gray", RETRY: "b-amber", FAILED: "b-red" };
@@ -1437,7 +1503,7 @@ async function refresh() {
   if (busy || !state.access || state.view !== "ops") return; busy = true; $("#main").classList.add("loading");
   try {
     const [sm, lockers, hourly, alerts, events] = await Promise.all([api("/stats/summary"), api("/lockers"), api(`/stats/hourly?hours=${state.hours}${state.locker ? "&locker_id=" + encodeURIComponent(state.locker) : ""}`),
-      api(`/alerts?limit=100${$("#unacked").checked ? "&acknowledged=false" : ""}`), api(`/events?limit=40${state.locker ? "&locker_id=" + encodeURIComponent(state.locker) : ""}`)]);
+      api(`/alerts/grouped?limit=100${$("#unacked").checked ? "&acknowledged=false" : ""}`), api(`/events?limit=40${state.locker ? "&locker_id=" + encodeURIComponent(state.locker) : ""}`)]);
     renderSummary(sm); renderLockers(lockers);
     const chosen = lockers.find((l) => l.locker_id === state.locker);
     const [comps, st, fc] = state.locker ? await Promise.all([api(`/lockers/${encodeURIComponent(state.locker)}/compartments`), api(`/lockers/${encodeURIComponent(state.locker)}/status`).catch(() => null), api(`/lockers/${encodeURIComponent(state.locker)}/battery-forecast`).catch(() => null)]) : [[], null, null];
@@ -1448,6 +1514,7 @@ async function refresh() {
     setChart("rssi", rows, drawRssi, tableOf(["Giờ", "RSSI TB (dBm)"], rows.filter((r) => r.avg_rssi_dbm != null).map((r) => [label(r), r.avg_rssi_dbm])));
     $("#hourly-sub").textContent = state.locker ? `Tủ ${state.locker}` : "Mọi tủ";
     renderAlerts(alerts); renderEvents(events);
+    loadOrders();
     if (can("admin:manage")) { loadPending(); loadFaceList(); const sms = await api("/sms-outbox?limit=20"); $("#sms").replaceChildren(sms.length ? tableOf(["Thời gian", "Đến", "Nội dung", "Trạng thái"], sms.map((m) => [dt(m.created_at), m.to_phone, m.body, pill(m.status, SMS_COLOR[m.status])]), { left: [1, 2, 3], time: [0] }) : h("div", { class: "empty" }, "Chưa có tin nhắn")); }
     $("#status").className = "status"; $("#status").textContent = `${live.open ? "Trực tiếp · " : ""}cập nhật ${new Date().toLocaleTimeString("vi-VN", { hour12: false })}`;
   } catch (e) { if (e.message !== "401") { $("#status").className = "status error"; $("#status").textContent = "Không kết nối được backend, giữ dữ liệu cũ"; } }
@@ -1579,7 +1646,7 @@ function startOps() {
   state.view = "ops";
   $("#login").hidden = true; $("#my").hidden = true; $("#app").hidden = false;
   $("#who").replaceChildren(state.claims.phone, h("span", { class: "role" }, state.claims.role));
-  $("#parcel-card").hidden = !can("parcel:deposit"); $("#sms-card").hidden = !can("admin:manage");
+  $("#parcel-card").hidden = !can("parcel:deposit"); $("#orders-card").hidden = !(can("parcel:deposit") && can("dashboard:view")); $("#sms-card").hidden = !can("admin:manage");
   $("#users-card").hidden = $("#pending-card").hidden = !can("admin:manage");
   $("#admin-row").hidden = $("#parcel-card").hidden && $("#sms-card").hidden && $("#users-card").hidden;
   $("#nav-admin").hidden = $("#admin-row").hidden; showPane("wall"); syncAdminSub();
