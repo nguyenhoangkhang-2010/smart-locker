@@ -446,11 +446,12 @@ def test_locker_list_exposes_map_and_sleep_fields_and_status_comes_from_redis(ap
 def test_compartment_grid_reports_dwell_time_and_hourly_has_rssi(api, cloud, bus):
     locker = FakeLocker(bus)
     parcels.create_parcel(PARCEL, "0901234567", "M")
+    query("UPDATE parcels SET created_at = now() - interval '3 hours' WHERE parcel_id = %s", (PARCEL,))   # đơn phải có trước lúc bỏ hàng
     comp = locker.ask("deposit_request", parcel_id=PARCEL)["comp"]
     locker.event(pb.DEPOSIT, comp, PARCEL, ts=int((datetime.now(timezone.utc) - timedelta(hours=2)).timestamp()))
     locker.event(pb.HEARTBEAT)
     op = headers(api, "OPERATOR", "0900000002")
-    grid = {c["comp_no"]: c for c in api.get(f"/lockers/{LOCKER}/compartments", headers=op).json()}
+    grid ={c["comp_no"]: c for c in api.get(f"/lockers/{LOCKER}/compartments", headers=op).json()}
     assert 7100 < grid[comp]["dwell_seconds"] < 7400 and grid[1]["dwell_seconds"] is None
     hourly = api.get(f"/stats/hourly?hours=6&locker_id={LOCKER}", headers=op).json()
     assert hourly and hourly[-1]["avg_rssi_dbm"] == -67 and hourly[-1]["avg_battery_mv"] == 12100

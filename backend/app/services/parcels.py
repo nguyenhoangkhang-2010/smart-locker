@@ -32,6 +32,13 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _not_before(when: datetime, floor: Optional[datetime]) -> datetime:
+    """Giờ tủ báo mà sớm hơn một mốc chắc chắn đã xảy ra trước nó (đơn phải có trước khi bỏ hàng, bỏ hàng trước khi lấy)
+    thì đồng hồ tủ đang chậm (Wokwi chạy dưới tốc độ thật, hoặc tủ chưa đồng bộ NTP): dùng giờ máy chủ.
+    Sự kiện gửi lại sau khi mất mạng vẫn giữ giờ thật của tủ, vì giờ đó luôn đứng sau mốc."""
+    return _now() if floor is not None and when < floor else when
+
+
 def _local(moment: datetime) -> datetime:
     """Giờ địa phương cho tin nhắn gửi người nhận: ghi UTC thì người đọc tưởng hạn ngắn hơn thực tế (UTC+7 lệch 7 tiếng)."""
     return moment.astimezone(timezone(timedelta(hours=settings.local_utc_offset_hours)))
@@ -72,6 +79,21 @@ def pending_parcel_commands(locker_id: str) -> list[Command]:
         "WHERE locker_id = %s AND status = 'CREATED' AND offline_salt IS NOT NULL "
         "ORDER BY created_at DESC LIMIT %s", (locker_id, settings.parcel_sync_max))
     return [parcel_command(r) for r in rows]
+
+
+def deposited_otp_commands(locker_id: str) -> list[Command]:
+    """Bản băm OTP của các đơn ĐÃ nằm trong tủ và còn hạn, để đẩy lại khi tủ nối lại.
+    Lệnh sync_otp chỉ được gửi một lần lúc bỏ hàng; tủ khởi động lại mà mất bộ nhớ (Wokwi không giữ flash, thay
+    bo, hỏng flash) thì không còn cách nào kiểm OTP khi mất mạng. Ghi đè theo ngăn nên gửi lại bao nhiêu lần cũng an toàn.
+    Đơn cần khuôn mặt không bao giờ có bản băm trong tủ."""
+    rows = query(
+        "SELECT comp_no, otp_hash, otp_salt, otp_expires_at FROM parcels "
+        "WHERE locker_id = %s AND status = 'DEPOSITED' AND NOT require_face AND comp_no IS NOT NULL "
+        "AND otp_hash IS NOT NULL AND otp_salt IS NOT NULL AND otp_expires_at > now() ORDER BY comp_no",
+        (locker_id,))
+    return [Command(locker_id, "sync_otp", {
+        "comp": r["comp_no"], "hash": r["otp_hash"], "salt": r["otp_salt"],
+        "expires": int(r["otp_expires_at"].timestamp())}) for r in rows]
 
 
 def request_deposit(locker_id: str, parcel_id: str) -> int:
@@ -163,6 +185,7 @@ def on_deposit_done(locker_id: str, comp_no: int, parcel_id: str,
                             (locker_id, comp_no, parcel["parcel_id"]))
 
         if not conflict:
+            when = _not_before(when, parcel["created_at"])
             code = otp_lib.new_otp()
             salt = otp_lib.new_salt_hex()
             digest = otp_lib.hash_otp(code, salt, comp_no)
@@ -280,7 +303,7 @@ def lock_comp(kv, locker_id: str, comp_no: int, why: str) -> None:
 def on_pickup_done(kv, locker_id: str, comp_no: int, when: datetime) -> list[Command]:
     with tx() as cur:
         cur.execute(
-            "SELECT parcel_id FROM parcels WHERE locker_id = %s AND comp_no = %s "
+            "SELECT parcel_id, deposited_at FROM parcels WHERE locker_id = %s AND comp_no = %s "
             "AND status = 'DEPOSITED' FOR UPDATE",
             (locker_id, comp_no),
         )
@@ -290,7 +313,7 @@ def on_pickup_done(kv, locker_id: str, comp_no: int, when: datetime) -> list[Com
         cur.execute(
             "UPDATE parcels SET status = 'PICKED', picked_at = %s, otp_hash = NULL, "
             "otp_salt = NULL WHERE parcel_id = %s",
-            (when, parcel["parcel_id"]),
+            (_not_before(when, parcel["deposited_at"]), parcel["parcel_id"]),
         )
         cur.execute(
             "UPDATE compartments SET status = 'FREE' WHERE locker_id = %s AND comp_no = %s",

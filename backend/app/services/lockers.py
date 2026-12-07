@@ -163,7 +163,8 @@ def cached_status(kv, locker_id: str) -> dict:
 # ---------------------------------------------------------------- đồng bộ xuống tủ khi tủ nối lại
 
 def sync_commands(locker_id: str) -> list[Command]:
-    """Việc cần làm khi tủ vừa online: báo ngăn nào đang có hàng và đẩy các đơn chờ gửi (để gửi hàng offline)."""
+    """Việc cần làm khi tủ vừa online: báo ngăn nào đang có hàng, đẩy các đơn chờ gửi (để gửi hàng offline) và
+    đẩy lại bản băm OTP của hàng đang nằm trong tủ (để lấy hàng offline kể cả khi tủ vừa mất bộ nhớ)."""
     from . import parcels   # tránh vòng import
 
     occupied = [r["comp_no"] for r in query(
@@ -171,4 +172,5 @@ def sync_commands(locker_id: str) -> list[Command]:
         (locker_id,))]
     commands = [Command(locker_id, "sync_occupancy", {"occupied": occupied})]
     commands += parcels.pending_parcel_commands(locker_id)
+    commands += parcels.deposited_otp_commands(locker_id)
     return commands
