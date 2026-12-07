@@ -222,6 +222,10 @@ def create_parcel(body: NewParcel, user=Depends(security.require("parcel:deposit
         if status != "OK":
             raise HTTPException(422, {"error": status, "message": "người nhận chưa có tài khoản" if status == "NO_ACCOUNT"
                                       else "người nhận chưa đăng ký khuôn mặt"})
+        rid = query("SELECT user_id::text AS uid FROM users WHERE phone = %s AND active", (body.recipient_phone,))[0]["uid"]
+        if face_svc.same_person(user["sub"], rid):
+            # người tạo đơn và người nhận là một người (cùng tài khoản, đã khai báo, hoặc cùng khuôn mặt): không tự gửi hàng giá trị cao cho mình
+            raise HTTPException(422, {"error": "SELF_DEAL", "message": "người tạo đơn và người nhận là cùng một người: nhờ nhân viên khác tạo đơn"})
     try:
         parcels.create_parcel(body.parcel_id, body.recipient_phone, body.size_code, body.locker_id,
                               created_by=user["sub"], require_face=body.require_face)

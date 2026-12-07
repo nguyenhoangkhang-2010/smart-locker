@@ -191,6 +191,27 @@ def remove(user_id: str) -> bool:
     return bool(query("DELETE FROM face_templates WHERE user_id = %s RETURNING user_id", (user_id,)))
 
 
+def link_pair(a: str, b: str) -> tuple[str, str]:
+    x, y = sorted((str(a).lower(), str(b).lower()))
+    return x, y
+
+
+def linked(a: str, b: str) -> bool:
+    """ADMIN đã khai báo hai tài khoản này là cùng một người chưa."""
+    x, y = link_pair(a, b)
+    return bool(query("SELECT 1 FROM face_links WHERE user_a = %s AND user_b = %s", (x, y)))
+
+
+def same_person(a: str, b: str) -> bool:
+    """Hai tài khoản có phải cùng một người không: chính nó, đã khai báo, hoặc đều đã đăng ký và khuôn mặt trùng nhau."""
+    if str(a).lower() == str(b).lower() or linked(a, b):
+        return True
+    rows = {str(r["user_id"]).lower(): r for r in query(
+        "SELECT user_id, embedding, embedding_enc FROM face_templates WHERE user_id IN (%s, %s)", (a, b))}
+    ra, rb = rows.get(str(a).lower()), rows.get(str(b).lower())
+    return bool(ra and rb and cosine(vector_of(ra), vector_of(rb)) >= settings.face_threshold)
+
+
 def score_for(user_id: str, embedding: list[float]) -> Optional[float]:
     rows = query("SELECT embedding, embedding_enc FROM face_templates WHERE user_id = %s", (user_id,))
     return cosine(vector_of(rows[0]), embedding) if rows else None

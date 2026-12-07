@@ -579,6 +579,15 @@
         <div class="head"><div><h2>Khuôn mặt đã đăng ký</h2><div class="sub">Chỉ cho biết ai đã đăng ký, không bao giờ hiện vector. Xóa phải nhập lại mật khẩu của bạn</div></div><button class="btn" id="facelist-reload">Tải lại</button></div>
         <div class="list" id="facelist"></div>
       </div>
+      <div class="card sect" id="links-card" data-group="faces" hidden>
+        <div class="head"><div><h2>Hai tài khoản, một người</h2><div class="sub">Mặc định một khuôn mặt chỉ gắn với một tài khoản. Nếu cùng một người có một tài khoản nhân viên và một tài khoản người nhận (ví dụ quản trị viên cũng nhận hàng), khai báo ở đây. Hai tài khoản nhân viên, hay hai tài khoản người nhận, không bao giờ được chung khuôn mặt. Cặp đã khai báo không được tạo đơn giá trị cao cho nhau</div></div></div>
+        <div class="list" id="links"></div>
+        <form class="form" id="link-form">
+          <input id="lk-a" placeholder="SĐT tài khoản thứ nhất" inputmode="tel" pattern="0[0-9]{9}" maxlength="10" required>
+          <input id="lk-b" placeholder="SĐT tài khoản thứ hai" inputmode="tel" pattern="0[0-9]{9}" maxlength="10" required>
+          <button class="btn primary wide" type="submit">Khai báo cùng một người</button>
+        </form>
+      </div>
       <div class="card sect" id="demo-card" data-group="faces" hidden>
         <div class="head"><div><h2>Chế độ trình diễn</h2><div class="sub">Tạm thời hiện số đo (độ giống, độ lệch quay mặt) khi xác minh, để cho giảng viên xem. Tự tắt khi hết giờ, mặc định luôn tắt</div></div>
           <span class="actions"><button class="btn primary" id="demo-on">Bật 30 phút</button><button class="btn" id="demo-off" hidden>Tắt ngay</button></span></div>
@@ -729,7 +738,7 @@ function resetSessionUi() {
   document.querySelectorAll(".faceout").forEach((o) => { o.textContent = ""; o.className = "faceout"; });
   document.querySelectorAll("#app form input, #my form input, dialog input").forEach((i) => { if (i.type === "checkbox") i.checked = false; else if (i.type === "file") i.value = ""; else i.value = ""; });
   $("#face-verify").disabled = true; $("#my-face-verify").disabled = true;
-  enrollMe = null; $("#recent-logins").replaceChildren(); $("#pending").replaceChildren(); $("#sms").replaceChildren(); $("#orders").replaceChildren(); $("#facelist").replaceChildren(); $("#facelist-card").hidden = true; $("#demo-card").hidden = true; clearInterval(demo.timer); faceList.off = false;
+  enrollMe = null; $("#recent-logins").replaceChildren(); $("#pending").replaceChildren(); $("#sms").replaceChildren(); $("#orders").replaceChildren(); $("#facelist").replaceChildren(); $("#facelist-card").hidden = true; $("#demo-card").hidden = true; $("#links-card").hidden = true; clearInterval(demo.timer); faceList.off = false;
 }
 function toast(msg) { const t = h("div", { class: "toast", role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 
@@ -851,7 +860,7 @@ async function loadFaceList() {
   if (!can("biometric:manage") || faceList.off) return;
   try {
     const rows = await api("/biometric/face");
-    $("#facelist-card").hidden = false; syncAdminSub(); loadDemo();
+    $("#facelist-card").hidden = false; syncAdminSub(); loadDemo(); loadLinks();
     $("#facelist").replaceChildren(...(rows.length ? rows.map((r) => h("div", { class: "pending-row" },
       h("span", {}, `${r.phone} · ${r.role} · đồng ý ${dt(r.consent_at)}`),
       h("span", { class: "actions" }, h("button", { class: "btn danger", onclick: () => removeFace(r) }, "Xóa")))) : [h("div", { class: "empty" }, "Chưa ai đăng ký khuôn mặt")]));
@@ -882,6 +891,36 @@ async function cancelOrder(p) {
 }
 $("#orders-status").addEventListener("change", loadOrders);
 $("#orders-reload").addEventListener("click", loadOrders);
+/* ---------- ADMIN: khai báo hai tài khoản của cùng một người ---------- */
+const ROLE_VN = { ADMIN: "quản trị", OPERATOR: "vận hành", SHIPPER: "shipper", CUSTOMER: "người nhận" };
+const pairText = (x) => `${x.phone_a} (${ROLE_VN[x.role_a] || x.role_a}) và ${x.phone_b} (${ROLE_VN[x.role_b] || x.role_b})`;
+async function loadLinks() {
+  try {
+    const r = await api("/biometric/face/links");
+    const rows = [
+      ...r.duplicates.map((x) => h("div", { class: "pending-row" }, h("span", {}, pairText(x), " ", pill("đang trùng khuôn mặt", "b-amber")),
+        x.linkable ? h("span", { class: "actions" }, h("button", { class: "btn", onclick: () => setLink(x, true) }, "Cùng một người"))
+          : h("span", { class: "sub" }, "Hai tài khoản cùng loại không được chung khuôn mặt: xóa một khuôn mặt"))),
+      ...r.links.map((x) => h("div", { class: "pending-row" }, h("span", {}, pairText(x), " ", pill("đã khai báo", "b-blue")),
+        h("span", { class: "actions" }, h("button", { class: "btn danger", onclick: () => setLink(x, false) }, "Bỏ khai báo")))),
+    ];
+    $("#links").replaceChildren(...(rows.length ? rows : [h("div", { class: "empty" }, "Chưa có cặp nào")]));
+    $("#links-card").hidden = false;
+  } catch (e) { $("#links-card").hidden = true; }
+}
+async function setLink(x, on) {
+  const pw = await askPassword(on ? `Nhập mật khẩu của bạn để khai báo ${x.phone_a} và ${x.phone_b} là cùng một người` : `Nhập mật khẩu của bạn để bỏ khai báo ${x.phone_a} và ${x.phone_b}`); if (!pw) return;
+  try {
+    await api("/biometric/face/links", { method: on ? "POST" : "DELETE", body: JSON.stringify({ phone_a: x.phone_a, phone_b: x.phone_b, password: pw }) });
+    toast(on ? "Đã khai báo hai tài khoản là cùng một người" : "Đã bỏ khai báo");
+  } catch (e) { toast(faceError(e)); }
+  loadLinks();
+}
+$("#link-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await setLink({ phone_a: $("#lk-a").value.trim(), phone_b: $("#lk-b").value.trim() }, true);
+  $("#lk-a").value = $("#lk-b").value = "";
+});
 /* Chế độ trình diễn: số đo chỉ hiện khi ADMIN bật, có hạn giờ; trang đếm ngược và tự cập nhật khi hết giờ. */
 const demo = { until: 0, timer: null };
 function paintDemo(st) {
@@ -1273,7 +1312,8 @@ function faceError(e) {
   const code = typeof d === "object" ? d.error : "";
   if (code === "OLD_FACE_REQUIRED") return "Muốn thay khuôn mặt, hãy bấm Xác minh tôi (bằng khuôn mặt hiện tại) trước";
   if (code === "BURST_MISMATCH") return "Các ảnh chụp không cùng một người (có người khác vào khung hình?). Chỉ một người trước camera rồi chụp lại";
-  if (code === "FACE_DUPLICATE") return "Khuôn mặt này đã được đăng ký cho một tài khoản khác. Hãy liên hệ quản trị viên";
+  if (code === "LINK_NOT_ALLOWED") return "Chỉ khai báo được giữa một nhân viên (ADMIN hoặc OPERATOR) và một người nhận (CUSTOMER)";
+  if (code === "FACE_DUPLICATE") return "Khuôn mặt này đã được đăng ký cho một tài khoản khác. Nếu là cùng một người có hai tài khoản, nhờ quản trị viên khai báo hai tài khoản trước";
   if (code === "LIVENESS_REQUIRED") return "Cần làm theo hướng dẫn quay mặt: hãy dùng camera (không dùng ảnh có sẵn)";
   if (code === "LIVENESS_FAILED") return "Không qua thử thách quay mặt" + (d.liveness ? ` (lệch ${d.liveness.delta}, cần ${d.liveness.needed === "right" ? "≤ -" : "≥ "}${d.liveness.min_delta})` : "") + ". Hãy thử lại, quay rõ hơn";
   if (code === "WRONG_PASSWORD") return "Mật khẩu không đúng";
@@ -1399,6 +1439,7 @@ function parcelCreateError(err) {
   const d = (err.body && err.body.detail) || {};
   if (err.status === 409) return "Mã đơn đã tồn tại";
   if (d.error === "BAD_PHONE") return "Số điện thoại người nhận phải gồm 10 chữ số, bắt đầu bằng 0";
+  if (d.error === "SELF_DEAL") return "Người tạo đơn và người nhận là cùng một người: nhờ nhân viên khác tạo đơn giá trị cao";
   if (d.error === "NO_ACCOUNT") return "Người nhận chưa có tài khoản: bỏ chọn yêu cầu khuôn mặt hoặc nhờ họ đăng ký";
   if (d.error === "NOT_ENROLLED") return "Người nhận chưa đăng ký khuôn mặt: bỏ chọn yêu cầu hoặc nhờ họ đăng ký trước";
   if (d.error === "FACE_DISABLED") return "Tính năng khuôn mặt đang tắt (FACE_ENABLED=false)";

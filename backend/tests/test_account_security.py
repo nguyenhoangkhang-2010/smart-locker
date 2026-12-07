@@ -267,15 +267,17 @@ def test_a_staff_face_cannot_be_registered_for_two_staff_accounts(faces, people)
     assert admin_enroll(faces, people["admin"], "0900000003", "mallory-1").status_code == 201          # người khác thì được
 
 
-def test_two_customer_accounts_cannot_share_a_face_but_staff_and_customer_may(faces, people):
+def test_no_two_accounts_can_share_a_face_whatever_their_roles(faces, people):
     assert self_enroll(faces, people["cust"], "alice-1").status_code == 201
     dup = self_enroll(faces, people["cust2"], "alice-2")
     assert dup.status_code == 409 and error(dup) == "FACE_DUPLICATE"
     assert [a["type"] for a in query("SELECT type FROM alerts")] == ["FACE_DUPLICATE"]
-    # một nhân viên cũng là người nhận hàng: hai tài khoản khác loại cùng một khuôn mặt là hợp lệ, nhưng có vết trong nhật ký
-    assert admin_enroll(faces, people["admin"], "0900000002", "alice-3").status_code == 201
-    assert actions("face_duplicate_allowed") == ["face_duplicate_allowed"]
-    assert stored() == 2
+    # nhân viên với người nhận cũng không: muốn dùng chung thì ADMIN phải khai báo cặp (tests/test_face_links.py)
+    dup2 = admin_enroll(faces, people["admin"], "0900000002", "alice-3")
+    assert dup2.status_code == 409 and error(dup2) == "FACE_DUPLICATE"
+    assert actions("face_duplicate_allowed") == [] and actions("face_duplicate_blocked") == ["face_duplicate_blocked"] * 2
+    assert [a["type"] for a in query("SELECT type FROM alerts")] == ["FACE_DUPLICATE"] * 2
+    assert stored() == 1
 
 
 def test_enrolling_your_own_face_again_is_not_a_duplicate(faces, people):

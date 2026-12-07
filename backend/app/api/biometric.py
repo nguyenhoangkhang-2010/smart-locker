@@ -160,20 +160,28 @@ def _finish_liveness(direction: str, yaw0: float, embedding: list, turn_b64: lis
     return best
 
 
+def _linkable(role_a: str, role_b: str) -> bool:
+    """Chỉ một nhân viên (ADMIN/OPERATOR) với một người nhận (CUSTOMER) mới có thể là cùng một người có hai tài khoản.
+    Hai tài khoản nhân viên (kể cả ADMIN với OPERATOR) hay hai tài khoản người nhận thì không bao giờ: một người không được giữ hai vai trò
+    cùng loại để vượt qua cơ chế phân quyền (ví dụ ADMIN cấp mã đăng ký khuôn mặt cho OPERATOR là chính mình)."""
+    return {role_a in STAFF_ROLES, role_b in STAFF_ROLES} == {True, False} and "CUSTOMER" in (role_a, role_b)
+
+
 def _check_duplicates(user_id: str, phone: str, role: str, embedding: list) -> None:
-    """Một khuôn mặt không được gắn vào hai tài khoản cùng loại. Nhân viên (ADMIN/OPERATOR) với nhân viên: từ chối + cảnh báo FACE_DUPLICATE;
-    người nhận với người nhận: từ chối + cảnh báo; nhân viên với người nhận (một người có hai tài khoản): cho phép nhưng ghi nhật ký."""
-    rows = query("SELECT u.phone, u.role, f.embedding, f.embedding_enc FROM face_templates f JOIN users u USING (user_id) WHERE f.user_id <> %s", (user_id,))
+    """Một khuôn mặt chỉ gắn với MỘT tài khoản, mọi vai trò: trùng thì từ chối + cảnh báo FACE_DUPLICATE.
+    Ngoại lệ duy nhất: một nhân viên và một người nhận mà ADMIN đã khai báo rõ là cùng một người (POST /biometric/face/links),
+    ghi nhật ký mỗi lần dùng. Hai nhân viên, hay hai người nhận, không bao giờ được chung khuôn mặt."""
+    rows = query("SELECT f.user_id::text AS uid, u.phone, u.role, f.embedding, f.embedding_enc FROM face_templates f JOIN users u USING (user_id) WHERE f.user_id <> %s", (user_id,))
     for r in rows:
         if face.cosine(face.vector_of(r), embedding) < settings.face_threshold:
             continue
-        same_kind = (role in STAFF_ROLES and r["role"] in STAFF_ROLES) or (role == "CUSTOMER" and r["role"] == "CUSTOMER")
-        if same_kind:
-            alerts.raise_alert(state.kv, None, None, "FACE_DUPLICATE", "high",
-                               f"Khuôn mặt đăng ký cho {phone} trùng với tài khoản {r['phone']}: đã từ chối.", dedup=False)
-            security.audit({"sub": user_id}, "face_duplicate_blocked", None, None, r["phone"])
-            raise HTTPException(409, {"error": "FACE_DUPLICATE", "message": "khuôn mặt này đã được đăng ký cho một tài khoản khác"})
-        security.audit({"sub": user_id}, "face_duplicate_allowed", None, None, r["phone"])
+        if _linkable(role, r["role"]) and face.linked(user_id, r["uid"]):
+            security.audit({"sub": user_id}, "face_duplicate_linked", None, None, r["phone"])
+            continue
+        alerts.raise_alert(state.kv, None, None, "FACE_DUPLICATE", "high",
+                           f"Khuôn mặt đăng ký cho {phone} trùng với tài khoản {r['phone']}: đã từ chối.", dedup=False)
+        security.audit({"sub": user_id}, "face_duplicate_blocked", None, None, r["phone"])
+        raise HTTPException(409, {"error": "FACE_DUPLICATE", "message": "khuôn mặt này đã được đăng ký cho một tài khoản khác"})
 
 
 @router.get("/me")
@@ -228,6 +236,69 @@ def demo_off(user=Depends(security.require("biometric:manage"))):
     state.kv.delete(DEMO_KEY)
     security.audit(user, "face_demo_off")
     return _demo_state()
+
+
+class LinkBody(BaseModel):
+    phone_a: str
+    phone_b: str
+    password: str                               # mật khẩu của ADMIN đang thao tác
+
+
+def _link_users(body: LinkBody) -> tuple[str, str, dict, dict]:
+    ua = query("SELECT user_id::text AS uid, phone, role FROM users WHERE phone = %s AND active", (body.phone_a.strip(),))
+    ub = query("SELECT user_id::text AS uid, phone, role FROM users WHERE phone = %s AND active", (body.phone_b.strip(),))
+    if not ua or not ub:
+        raise HTTPException(404, "user not found")
+    if ua[0]["uid"] == ub[0]["uid"]:
+        raise HTTPException(422, "choose two different accounts")
+    if not _linkable(ua[0]["role"], ub[0]["role"]):
+        raise HTTPException(422, {"error": "LINK_NOT_ALLOWED", "message": "chỉ khai báo được giữa một nhân viên (ADMIN/OPERATOR) và một người nhận (CUSTOMER)"})
+    x, y = face.link_pair(ua[0]["uid"], ub[0]["uid"])
+    return x, y, ua[0], ub[0]
+
+
+@router.get("/links")
+def list_links(user=Depends(security.require("biometric:manage"))):
+    """Các cặp tài khoản đã khai báo là cùng một người, và các cặp ĐANG trùng khuôn mặt mà chưa khai báo (cần xử lý: khai báo hoặc xóa một khuôn mặt).
+    Không trả vector hay điểm số."""
+    _enabled()
+    links = query("""SELECT a.phone AS phone_a, a.role AS role_a, b.phone AS phone_b, b.role AS role_b, l.created_at
+                     FROM face_links l JOIN users a ON a.user_id = l.user_a JOIN users b ON b.user_id = l.user_b ORDER BY l.created_at DESC""")
+    for row in links:                                                  # thứ tự trong cặp theo số điện thoại, không theo mã nội bộ ngẫu nhiên
+        if row["phone_a"] > row["phone_b"]:
+            row["phone_a"], row["phone_b"], row["role_a"], row["role_b"] = row["phone_b"], row["phone_a"], row["role_b"], row["role_a"]
+    rows = query("SELECT f.user_id::text AS uid, u.phone, u.role, f.embedding, f.embedding_enc FROM face_templates f JOIN users u USING (user_id) ORDER BY u.phone")
+    dups = []
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            if face.cosine(face.vector_of(a), face.vector_of(b)) >= settings.face_threshold and not face.linked(a["uid"], b["uid"]):
+                dups.append({"phone_a": a["phone"], "role_a": a["role"], "phone_b": b["phone"], "role_b": b["role"],
+                             "linkable": _linkable(a["role"], b["role"])})
+    return {"links": links, "duplicates": dups}
+
+
+@router.post("/links", status_code=201)
+def add_link(body: LinkBody, user=Depends(security.require("biometric:manage"))):
+    """ADMIN khai báo hai tài khoản là cùng một người (ví dụ quản trị viên cũng nhận hàng): cặp này được dùng chung khuôn mặt.
+    Nhập lại mật khẩu, ghi nhật ký. Cặp này vẫn không được tạo đơn giá trị cao cho nhau."""
+    _enabled()
+    _require_password(user, body.password)
+    x, y, a, b = _link_users(body)
+    query("INSERT INTO face_links (user_a, user_b, created_by) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (x, y, user["sub"]))
+    security.audit(user, "face_link_add", None, None, f"{a['phone']}+{b['phone']}")
+    return {"linked": [a["phone"], b["phone"]]}
+
+
+@router.delete("/links")
+def remove_link(body: LinkBody, user=Depends(security.require("biometric:manage"))):
+    """Bỏ khai báo. Hai khuôn mặt đang trùng thì hiện ở danh sách "đang trùng" để ADMIN xóa một trong hai."""
+    _enabled()
+    _require_password(user, body.password)
+    x, y, a, b = _link_users(body)
+    if not query("DELETE FROM face_links WHERE user_a = %s AND user_b = %s RETURNING user_a", (x, y)):
+        raise HTTPException(404, "link not found")
+    security.audit(user, "face_link_remove", None, None, f"{a['phone']}+{b['phone']}")
+    return {"unlinked": [a["phone"], b["phone"]]}
 
 
 @router.post("/me", status_code=201)
