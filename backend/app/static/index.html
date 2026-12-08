@@ -421,6 +421,7 @@
       <video id="my-cam" class="cam" muted playsinline hidden></video>
       <div class="actions">
         <button class="btn" id="my-cam-start">Bật camera</button>
+        <button class="btn" id="my-cam-stop" hidden>Tắt camera</button>
         <button class="btn" id="my-face-verify" disabled>Xác minh tôi</button>
         <button class="btn primary" id="my-face-open">Đăng ký khuôn mặt…</button>
         <button class="btn danger" id="my-face-delete" hidden>Xóa khuôn mặt đã đăng ký</button>
@@ -519,6 +520,7 @@
             <video id="cam" class="cam" muted playsinline hidden></video>
             <div class="actions">
               <button class="btn" id="cam-start">Bật camera</button>
+              <button class="btn" id="cam-stop" hidden>Tắt camera</button>
               <button class="btn" id="face-verify" disabled>Xác minh tôi</button>
               <button class="btn primary" id="face-enroll-open">Đăng ký khuôn mặt…</button>
             </div>
@@ -629,7 +631,7 @@
   </div>
   <div class="stack" id="enroll-cam-box">
     <video id="cam-enroll" class="cam" muted playsinline hidden></video>
-    <div class="actions"><button type="button" class="btn" id="cam-enroll-start">Bật camera</button></div>
+    <div class="actions"><button type="button" class="btn" id="cam-enroll-start">Bật camera</button><button type="button" class="btn" id="cam-enroll-stop" hidden>Tắt camera</button></div>
   </div>
   <form id="face-self">
     <div class="sub" id="fs-hint"></div>
@@ -1189,8 +1191,27 @@ function renderComps(list, lockerName) {
   }));
 }
 /* ---------- xác minh khuôn mặt bằng webcam (mở rộng; backend tắt mặc định) ---------- */
-let camStream = null;
-function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } document.querySelectorAll("video.cam").forEach((v) => { v.srcObject = null; v.hidden = true; }); faceids.forEach((f) => f.show(false)); }
+let camStream = null, camIdle = null;
+const CAM_DONE_MS = 1500;                               // xác minh hoặc đăng ký xong: để dấu tích hiện rồi tắt camera
+const CAM_IDLE_MS = 60000;                             // không thao tác 60 giây thì camera tự tắt (đèn camera của máy không được sáng mãi)
+const CAM_UI = [["#cam-start", "#cam-stop"], ["#my-cam-start", "#my-cam-stop"], ["#cam-enroll-start", "#cam-enroll-stop"]];
+const CAM_OUT = { "cam": "#face-out", "my-cam": "#my-face-out", "cam-enroll": "#enroll-out" };
+function camUi() {                                      // đang bật thì chỉ hiện nút Tắt; đang tắt thì chỉ hiện nút Bật và chưa cho xác minh
+  const on = !!camStream;
+  CAM_UI.forEach(([start, stop]) => { $(start).hidden = on; $(stop).hidden = !on; });
+  $("#face-verify").disabled = $("#my-face-verify").disabled = !on;
+}
+function touchCam() { clearTimeout(camIdle); camIdle = camStream ? setTimeout(() => stopCam("Camera đã tự tắt sau 60 giây không dùng"), CAM_IDLE_MS) : null; }
+function stopCam(note) {                                // tắt hẳn luồng camera (đèn tắt), không chỉ ẩn khung hình
+  const was = camStream, shown = Array.from(document.querySelectorAll("video.cam")).filter((v) => !v.hidden).map((v) => v.id);
+  clearTimeout(camIdle); camIdle = null;
+  if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+  document.querySelectorAll("video.cam").forEach((v) => { v.srcObject = null; v.hidden = true; });
+  faceids.forEach((f) => f.show(false));
+  if (!was) return;
+  camUi(); updateOpsEnroll();
+  if (note) shown.forEach((id) => { const sel = CAM_OUT[id], o = sel && $(sel); if (o && (!o.textContent || o.textContent.startsWith("Camera"))) faceMsg(note, "", sel); });   // không đè kết quả xác minh đang hiện
+}
 function faceMsg(text, cls, sel = "#face-out") { const o = $(sel); o.textContent = text; o.className = "faceout" + (cls ? " " + cls : ""); }
 /* Khung quét: 8 cung đèn quanh camera tròn. idle (chờ) -> look (4 cung đầu sáng dần khi nhìn thẳng) -> turn (4 cung sau sáng dần, mũi tên chỉ hướng)
    -> busy (các cung sáng lần lượt khi máy chủ kiểm tra) -> ok (xanh, dấu tích) hoặc fail (đỏ, rung một lần). Không hiện số đo: chỉ trạng thái. */
@@ -1338,7 +1359,13 @@ function faceError(e) {
 async function startCamera(videoSel) {                  // mọi khung xem dùng chung một luồng camera
   if (!camStream) camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
   const v = $(videoSel); v.srcObject = camStream; v.hidden = false; faceid(videoSel).show(true); await v.play(); syncMirror(videoSel);
+  camUi(); touchCam();
 }
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, touchCam, true));   // còn thao tác thì còn bật
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopCam("Camera đã tắt vì bạn rời khỏi tab"); });
+$("#cam-stop").addEventListener("click", () => stopCam("Camera đã tắt"));
+$("#my-cam-stop").addEventListener("click", () => stopCam("Camera đã tắt"));
+$("#cam-enroll-stop").addEventListener("click", () => stopCam("Camera đã tắt"));
 const CAMERA_ERR = "Không bật được camera: cho phép quyền camera cho trang này (chỉ chạy được trên localhost hoặc HTTPS)";
 $("#cam-start").addEventListener("click", async () => {
   try { await startCamera("#cam"); $("#face-verify").disabled = false; updateOpsEnroll(); faceMsg("Camera đã bật", ""); }
@@ -1375,6 +1402,7 @@ async function openEnroll() {
 }
 document.querySelectorAll("#enroll-tabs button").forEach((b) => b.addEventListener("click", () => showEnrollPanel(b.dataset.panel)));
 $("#enroll-close").addEventListener("click", () => $("#enroll-dialog").close());
+$("#enroll-dialog").addEventListener("close", () => stopCam());      // đóng cửa sổ đăng ký (kể cả sau khi đăng ký xong, hoặc bấm Esc) thì tắt camera
 $("#face-enroll-open").addEventListener("click", openEnroll);
 $("#my-face-open").addEventListener("click", openEnroll);
 $("#face-verify").addEventListener("click", async () => {
@@ -1382,7 +1410,7 @@ $("#face-verify").addEventListener("click", async () => {
   try {
     const r = await verifyWithCamera("#cam", "#face-out");
     faceid("#cam").result(!!r.match, r.match ? "Đã xác nhận" : "Chưa xác minh được");
-    if (r.match) faceMsg(`Khớp${scoreText(r)}${liveText(r)}. Có hiệu lực ${r.valid_for_seconds} giây cho thao tác mở khẩn cấp`, "ok");
+    if (r.match) { faceMsg(`Khớp${scoreText(r)}${liveText(r)}. Có hiệu lực ${r.valid_for_seconds} giây cho thao tác mở khẩn cấp`, "ok"); setTimeout(() => stopCam(), CAM_DONE_MS); }
     else faceMsg(`${failText(r)}. Đã ghi cảnh báo`, "bad");
     refresh();
   } catch (e) { faceid("#cam").result(false, "Chưa xác minh được"); faceMsg(faceError(e), "bad"); }
@@ -1400,6 +1428,7 @@ $("#face-enroll").addEventListener("submit", async (e) => {
     $("#fe-pass").value = "";
     faceid("#cam-enroll").result(true, "Đã đăng ký");
     faceMsg(`Đã đăng ký khuôn mặt cho ${$("#fe-phone").value} (chỉ lưu vector, không lưu ảnh)`, "ok", "#enroll-out");
+    setTimeout(() => stopCam(), CAM_DONE_MS);
   } catch (err) { faceid("#cam-enroll").result(false, "Chưa đăng ký được"); faceMsg(faceError(err), "bad", "#enroll-out"); }
 });
 
@@ -1469,7 +1498,7 @@ $("#my-face-verify").addEventListener("click", async () => {
   try {
     const r = await verifyWithCamera("#my-cam", "#my-face-out");
     faceid("#my-cam").result(!!r.match, r.match ? "Đã xác nhận" : "Chưa xác minh được");
-    if (r.match) faceMsg(`Khớp${scoreText(r)}${liveText(r)}. Có hiệu lực ${r.valid_for_seconds} giây: nhập OTP và mở ngăn ngay`, "ok", "#my-face-out");
+    if (r.match) { faceMsg(`Khớp${scoreText(r)}${liveText(r)}. Có hiệu lực ${r.valid_for_seconds} giây: nhập OTP và mở ngăn ngay`, "ok", "#my-face-out"); setTimeout(() => stopCam(), CAM_DONE_MS); }
     else faceMsg(failText(r), "bad", "#my-face-out");
   } catch (err) { faceid("#my-cam").result(false, "Chưa xác minh được"); faceMsg(faceError(err), "bad", "#my-face-out"); }
 });
@@ -1661,6 +1690,7 @@ function showPane(name) {
   document.querySelectorAll("#main .pane").forEach((p) => p.classList.toggle("on", p.dataset.pane === name));
   document.querySelectorAll("#nav button").forEach((b) => { const on = b.dataset.pane === name; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   state.pane = name;
+  if (name !== "face") stopCam("Camera đã tắt vì bạn rời tab Khuôn mặt");
 }
 $("#nav").addEventListener("click", (e) => { const b = e.target.closest("button[data-pane]"); if (b) showPane(b.dataset.pane); });
 $("#nav").addEventListener("keydown", (e) => {          // mũi tên trái/phải đổi tab, Home/End nhảy về đầu/cuối (đúng thói quen của tab)
